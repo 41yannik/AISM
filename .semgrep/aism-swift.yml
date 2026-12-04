@@ -1,0 +1,141 @@
+rules:
+  # 1. Shell and script interpreters. A Process that starts a shell or an
+  #    interpreter evaluates a string, so whatever reaches that string runs as
+  #    code. Direct executables with an argument vector are not flagged.
+  - id: aism-process-runs-shell-or-interpreter
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Process starts '$EXE', which evaluates a command string. Run the target
+      executable directly with an argument array, or record a reviewed
+      exception (nosemgrep with the reason) in the triage list.
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+    patterns:
+      - pattern-either:
+          - pattern: '$P.executableURL = URL(fileURLWithPath: "$EXE")'
+          - pattern: '$P.executableURL = URL(fileURLWithPath: "$EXE", isDirectory: false)'
+          - pattern: $P.launchPath = "$EXE"
+      - metavariable-regex:
+          metavariable: $EXE
+          regex: ^/(usr/)?(local/)?bin/(sh|bash|zsh|dash|ksh|csh|tcsh|fish|env|osascript|python3?|perl|ruby|node)$
+
+  # 2. Every Process construction outside the reviewed launch sites. New
+  #    sites need a review of executable, arguments, environment and output
+  #    handling before they ship.
+  - id: aism-process-construction
+    languages: [swift]
+    severity: WARNING
+    message: >-
+      New Process construction. Check that the executable is fixed or
+      resolved from a trusted location, arguments are an array (no shell),
+      the environment is minimal and output is bounded.
+    metadata:
+      category: security
+      cwe: "CWE-78: OS Command Injection"
+    pattern-either:
+      - pattern: Process()
+      - pattern: Process.launchedProcess(...)
+      - pattern: posix_spawn(...)
+      - pattern: posix_spawnp(...)
+      - pattern: system(...)
+      - pattern: popen(...)
+
+  # 3. ADR-021: the only product network call is the quota fetch in
+  #    AccountKit/AccountBalanceClient.swift. Complements the in-suite pins in
+  #    Tests/AccountKitTests/NetworkBoundaryPinningTests.swift.
+  - id: aism-network-outside-quota-fetcher
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Network API outside the ADR-021 quota fetcher. Session processing stays
+      on the Mac; the only allowed request site is
+      Sources/AccountKit/AccountBalanceClient.swift.
+    metadata:
+      category: security
+      references:
+        - docs/architecture/adr-021-provider-accounts-and-quota-sources.md
+    paths:
+      exclude:
+        - "/Sources/AccountKit/AccountBalanceClient.swift"
+        - "/Tests/"
+    pattern-either:
+      - pattern: URLSession
+      - pattern: URLSessionConfiguration.$C
+      - pattern: URLRequest(...)
+      - pattern: NWConnection(...)
+      - pattern: CFStreamCreatePairWithSocketToHost(...)
+      - pattern: 'Data(contentsOf: URL(string: $S)!)'
+      - pattern: 'String(contentsOf: URL(string: $S)!, ...)'
+
+  # 4. Privacy boundary (AGENTS.md rule 2): prompt, response, notification
+  #    text and full window titles never go to stdout, stderr or a log.
+  #    A regex rule on purpose: semgrep's Swift parser does not look inside
+  #    string interpolation, so an AST pattern misses print("\(event.prompt)").
+  #    Single-line calls only; a sink call split across lines is not seen.
+  #    The bare words prompt/response/answer/transcript count only right after
+  #    `.`, `(`, `+` or `describing:`, so prose in a log string does not match;
+  #    the distinctive names (promptText, windowTitle, ...) match anywhere.
+  #    Pure derivations (.count, .isEmpty, .hashValue, .utf8.count) carry no
+  #    content and are skipped; bare .utf8 still counts, it decodes back.
+  #    Known misses: a bare word after other operators or labels (`?? prompt`,
+  #    `[prompt]`, `value: prompt`) and values first bound to another name.
+  #    Only the enumerated field names and the prompt-like words match: a
+  #    generic `title`, `name` or `text` field holding the same content is
+  #    not seen.
+  - id: aism-sensitive-field-to-log
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      A prompt, response, notification or window-title field reaches a log or
+      console sink. The privacy boundary forbids that.
+    metadata:
+      category: privacy
+    patterns:
+      - pattern-regex: '(?:\b(?:print|debugPrint|dump|NSLog|os_log)|\.(?:debug|info|notice|log|trace|warning|error|critical|fault)|FileHandle\.standard(?:Error|Output)\.write)\((?:(?:[^\n]*?(?:[.(]|\+\s*|describing:\s*))?(?:prompt|response|answer|transcript)|(?:[^\n]*?[^A-Za-z0-9_])?(?:promptText|lastPrompt|pendingPrompt|userPrompt|responseText|responseBody|answerText|assistantMessage|lastAssistantMessage|transcriptText|notificationText|notificationBody|notificationMessage|rawTitle|windowTitle|fullWindowTitle|chatTitle|sessionTitle|generatedTitle|candidateTitle|axTitle))\b(?![A-Za-z0-9_(:])(?!\.(?:count|isEmpty|hashValue|(?:utf8|utf16|unicodeScalars)\.count)\b)'
+
+  # 5. Force-unwrapped external input: hook payloads, provider files, socket
+  #    data, environment and arguments must fail closed (unknown), not crash.
+  #    Postfix `!` is matched on the AST. `try!` and `as!` go through a regex
+  #    rule because semgrep's Swift parser does not tell `try!` from `try?`
+  #    or `as!` from `as?` (probed 2026-10-10, semgrep 1.171.0).
+  - id: aism-force-unwrap-external-input
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Force unwrap on external input. Use guard/if let and fail closed
+      (unknown), never crash on a malformed payload.
+    metadata:
+      category: correctness
+      cwe: "CWE-248: Uncaught Exception"
+    pattern-either:
+      - pattern: ProcessInfo.processInfo.environment[$K]!
+      - pattern: $ENV.environment[$K]!
+      - pattern: CommandLine.arguments.first!
+      - pattern: $FH.readDataToEndOfFile()!
+      - patterns:
+          - pattern: 'URL(string: $S)!'
+          # Only a plain literal is safe; an interpolated one carries input.
+          - pattern-not-regex: 'URL\(\s*string:\s*"[^"\\\n]*"\s*\)!'
+      - patterns:
+          - pattern: 'URL(fileURLWithPath: $S).$M!'
+      - patterns:
+          - pattern: 'String(data: $D, encoding: $E)!'
+      - patterns:
+          - pattern: '$S.data(using: $E)!'
+          # A plain literal always encodes; an interpolated one carries input.
+          - pattern-not-regex: '"[^"\\\n]*"\s*\.data\(using:'
+
+  - id: aism-force-try-external-input
+    languages: [swift]
+    severity: ERROR
+    message: >-
+      Force try or force cast on decoded or read input. Use try?/do-catch or
+      as? and fail closed (unknown).
+    metadata:
+      category: correctness
+      cwe: "CWE-248: Uncaught Exception"
+    pattern-either:
+      - pattern-regex: '\btry!\s*(?:JSONDecoder\(\)\s*\.decode|[A-Za-z_][\w.]*\.decode|JSONSerialization\.jsonObject|PropertyListSerialization\.propertyList|PropertyListDecoder\(\)\s*\.decode|Data\(contentsOf|String\(contentsOf|FileHandle\(forReadingFrom|FileManager\.default\.contentsOfDirectory)'
+      - pattern-regex: '\bjsonObject\([^\n]*\)\s*\)?\s*as!'

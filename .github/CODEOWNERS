@@ -1,0 +1,6 @@
+# Default owner for every change. GitHub automatically requests this owner
+# when a pull request changes a matching path.
+* @41yannik
+
+# Protect repository policy and automation explicitly.
+/.github/ @41yannik

@@ -1,0 +1,67 @@
+name: Feature request
+description: Propose a new user-visible capability.
+title: "feat: "
+labels:
+  - "type:feature"
+  - "needs:triage"
+assignees:
+  - "41yannik"
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Which user problem should be solved? Avoid prescribing implementation first.
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe observable behavior and who benefits.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Product area
+      options:
+        - Session state and evidence
+        - Lifecycle and reconciliation
+        - Window correlation and Accessibility
+        - Provider or host adapter
+        - Menu bar, panel, settings, or onboarding
+        - Packaging, release, or update flow
+        - CLI, hooks, IPC, or diagnostics
+        - Documentation or developer experience
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: |
+        - [ ] Given… when… then…
+        - [ ] Automated coverage proves…
+        - [ ] Documentation explains…
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and tradeoffs
+      description: What simpler approaches or explicit non-goals should be considered?
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-flight checks
+      options:
+        - label: The request preserves local-only processing and the relay privacy boundary.
+          required: true
+        - label: I searched the roadmap and existing issues for overlap.
+          required: true

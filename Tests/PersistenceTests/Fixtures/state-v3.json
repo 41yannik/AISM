@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 3,
+  "appliedSequence": 2,
+  "recentEventIDs": ["fixture-event-1", "fixture-event-2"],
+  "sessions": {
+    "claude-code#fixture-a": {
+      "identity": {
+        "key": {"provider": "claude-code", "providerSessionID": "fixture-a"},
+        "process": null
+      },
+      "evidence": {
+        "providerStatus": {
+          "activity": {"working": {}},
+          "source": "hook",
+          "confidence": "exact",
+          "observedAt": "2026-08-01T10:00:00Z",
+          "activitySince": "2026-08-01T10:00:00Z",
+          "ingestSequence": 1,
+          "terminal": false,
+          "pendingToolNames": []
+        },
+        "liveness": {
+          "assessment": {"live": {}},
+          "source": "hook",
+          "observedAt": "2026-08-01T10:00:00Z"
+        },
+        "attention": {"state": "unseen", "source": "hook", "observedAt": "2026-08-01T10:00:00Z"},
+        "windowBinding": null,
+        "metadata": {
+          "cwd": "/tmp/fixture-a",
+          "tty": null,
+          "parentPID": 4242,
+          "processTree": [4242, 4200],
+          "lastObservedAt": "2026-08-01T10:00:00Z",
+          "closedAt": null,
+          "parentLinkConflicted": false
+        }
+      },
+      "history": {"entries": [{"at": "2026-08-01T10:00:00Z", "kind": "userPromptSubmit", "source": "hook"}]}
+    },
+    "codex#fixture-b": {
+      "identity": {
+        "key": {"provider": "codex", "providerSessionID": "fixture-b"},
+        "process": null
+      },
+      "evidence": {
+        "providerStatus": {
+          "activity": {"turnFinished": {}},
+          "source": "hook",
+          "confidence": "exact",
+          "observedAt": "2026-08-01T09:30:00Z",
+          "activitySince": "2026-08-01T09:30:00Z",
+          "ingestSequence": 2,
+          "terminal": true,
+          "pendingToolNames": []
+        },
+        "liveness": {
+          "assessment": {"ended": {"reason": "sessionEnd", "at": "2026-08-01T09:30:00Z"}},
+          "source": "hook",
+          "observedAt": "2026-08-01T09:30:00Z"
+        },
+        "attention": {"state": "seen", "source": "hook", "observedAt": "2026-08-01T09:30:00Z"},
+        "windowBinding": null,
+        "metadata": {
+          "cwd": "/tmp/fixture-b",
+          "tty": null,
+          "parentPID": null,
+          "processTree": [],
+          "lastObservedAt": "2026-08-01T09:30:00Z",
+          "closedAt": "2026-08-01T09:30:00Z",
+          "parentSessionID": "fixture-a",
+          "parentLinkConflicted": false
+        }
+      },
+      "history": {"entries": [{"at": "2026-08-01T09:30:00Z", "kind": "sessionEnd", "source": "hook"}]}
+    }
+  }
+}

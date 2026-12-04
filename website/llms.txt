@@ -1,0 +1,66 @@
+# AISessionMonitor (AISM)
+
+> Privacy-first, MIT-licensed macOS menu-bar app that monitors local AI coding sessions across terminals and editors without storing prompts or responses.
+
+- Website: https://aisessionmonitor.yannik-h-huber.de/
+- Repository: https://github.com/41yannik/AISM
+- Releases: https://github.com/41yannik/AISM/releases
+- License: MIT (https://opensource.org/licenses/MIT)
+- Platform: macOS 14+ (Apple Silicon, arm64)
+- Current Pre-Release: v0.1.0 (Build 2)
+
+## What AISM Does
+
+AISessionMonitor sits in the macOS menu bar and provides a floating matte status panel (global hotkey Option + Cmd + M) showing every local AI coding session in one place:
+- Done (green): the turn finished and awaits review.
+- Needs Input (yellow): a prompt, approval, or decision blocks the session.
+- Working (red): the agent is actively executing a step or command.
+- Background Work (blue): the main turn finished while a verified child process continues.
+- Inactive (purple): finished and untouched for at least 15 minutes; hidden after 60 minutes.
+- Uncertain / Unknown (grey): stale or conflicting evidence stays neutral rather than guessing a live state.
+
+Core product invariant: correctness before coverage. Uncertain, ambiguous, or stale evidence never appears as an exact live state.
+
+## Supported AI Clients (v0.1.0 Pre-Release)
+
+Live-verified (observed with real live signals):
+- Claude Code (automatic hooks and status line)
+- Codex (automatic hooks and local OpenTelemetry)
+- Antigravity (automatic hooks and status line)
+
+Beta / experimental (adapters and ownership-safe installers present; full live verification pending):
+- Grok
+- OpenCode
+- Qwen Code
+- Kimi Code
+- MiMo Code
+- Muse Code
+- Cursor
+- Gemini CLI
+- Cline
+- Factory Droid
+- Mistral Vibe
+
+Manual adapter (no automatic installer):
+- Kilo Code & Llama (via `aism relay` / `aism emit`)
+
+## Privacy and Network Boundaries
+
+- Session monitoring is 100% local on macOS. Prompts, responses, raw notification text, and full window titles are never stored permanently, never enter the persisted data model, and never leave the Mac.
+- Zero telemetry, zero analytics, zero AISM account, zero cloud sync.
+- Outbound HTTPS calls are strictly opt-in and limited to two documented surfaces:
+  1. Optional quota and spend lookups using user-provided API/Admin keys stored in the macOS Keychain, restricted to eight allowlisted hosts: `openrouter.ai`, `api.deepseek.com`, `api.moonshot.ai`, `opencode.ai` (pinned to `/inference/go/v1/usage`), `api.anthropic.com`, `api.openai.com`, `management-api.x.ai`, and `api.cursor.com`.
+  2. Manual, opt-in update checks against `https://aisessionmonitor.yannik-h-huber.de/latest.json` over an ephemeral HTTPS session with Ed25519 signature verification and no background polling.
+
+## Installation and Building from Source
+
+- Pre-release downloads are published on GitHub Releases: https://github.com/41yannik/AISM/releases
+- Build from source on macOS 14+ (requires a full Xcode installation and Swift 5.9+):
+  `git clone https://github.com/41yannik/AISM.git && cd AISM && ./scripts/package-app.sh --adhoc`
+- Because v0.1.0 pre-release builds are ad-hoc signed (not Apple notarized), macOS 15+ Gatekeeper requires opening via `System Settings -> Privacy & Security -> Open Anyway` or clearing the quarantine attribute with `xattr -d com.apple.quarantine /Applications/AISessionMonitor.app`. Ad-hoc builds may also require re-granting Accessibility permission after updates.
+
+## Documentation and Legal
+
+- Privacy Notice (German DSGVO Art. 13): https://aisessionmonitor.yannik-h-huber.de/datenschutz.html
+- Imprint: https://yannik-h-huber.de/impressum/
+- Security Policy: https://aisessionmonitor.yannik-h-huber.de/.well-known/security.txt

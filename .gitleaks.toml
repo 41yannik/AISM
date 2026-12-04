@@ -1,0 +1,50 @@
+# Gitleaks configuration.
+# Extends the built-in ruleset instead of replacing it, so upstream rule
+# updates keep applying. Only the allowlist below is project-specific.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Files that legitimately contain secret-shaped placeholders"
+
+paths = [
+  '''\.env\.example$''',
+  '''\.env\.template$''',
+  '''(^|/)package-lock\.json$''',
+  '''(^|/)pnpm-lock\.yaml$''',
+  '''(^|/)yarn\.lock$''',
+  '''(^|/)poetry\.lock$''',
+  '''(^|/)uv\.lock$''',
+  '''(^|/)Package\.resolved$''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.next/''',
+  '''(^|/)dist/''',
+  '''(^|/)\.git/''',
+]
+
+# Placeholder values that look like secrets but are not.
+regexes = [
+  '''(?i)(your|my|the)[-_]?(api|secret|access)?[-_]?key[-_]?here''',
+  '''(?i)DEIN[-_]?(SCHLUESSEL|SCHLÜSSEL|KEY|TOKEN)''',
+  '''(?i)^x{3,}([-_]?x{3,})*$''',
+  '''(?i)(placeholder|dummy|redacted)[-_]?x{3,}|x{3,}[-_]?(placeholder|dummy|redacted)''',
+  '''(?i)^changeme$''',
+  '''(?i)^replace[-_]?me$''',
+  '''(?i)^example[-_]?(key|token|secret)$''',
+  # Swift CryptoKit key type names read as generic-api-key: a type, not a
+  # secret. The value after `privateKey:`/`publicKey:` is a symbol, never a
+  # materialized credential.
+  '''[A-Za-z0-9]+\.Signing\.(Private|Public)Key''',
+]
+
+# Historical noise: a repository with a large data dump in its history can
+# produce thousands of generic-api-key hits that are all long IDs, not secrets.
+# Do NOT widen the allowlist for that. Freeze the known state instead:
+#
+#   gitleaks git --report-format json --report-path .gitleaks-baseline.json
+#   # review the file once, then commit it
+#   gitleaks git --baseline-path .gitleaks-baseline.json
+#
+# Everything already in the baseline stays silent, anything new still fails.
+# The pre-commit hook only scans staged changes and is unaffected either way.

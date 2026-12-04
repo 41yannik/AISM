@@ -1,0 +1,824 @@
+{
+  "schemaVersion": 1,
+  "name": "AISM window navigation correlation suite",
+  "scenarios": [
+    {
+      "id": "single-editor-window",
+      "title": "Ein Editorfenster, eine Session",
+      "rationale": "Der Grundfall. Fehlt er, ist alles andere egal.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [
+          500
+        ],
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "isFocused": true,
+          "truth": true,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 100
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "baseline",
+        "vscode"
+      ]
+    },
+    {
+      "id": "two-projects-two-windows",
+      "title": "Zwei Projekte, zwei Fenster",
+      "rationale": "Der Workspace muss das richtige von zwei klar verschiedenen Fenstern treffen.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [
+          501
+        ],
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/repo/beta",
+        "workspaceRoot": "/repo/beta"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "isFocused": false,
+          "truth": false,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 100
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 501,
+          "isFocused": false,
+          "truth": true,
+          "workspaceRoot": "/repo/beta",
+          "projectName": "beta",
+          "processStartTimeMicros": 101
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "multi-window",
+        "vscode"
+      ]
+    },
+    {
+      "id": "identical-worktrees",
+      "title": "Zwei gleichnamige Worktrees",
+      "rationale": "Electron-Editoren geben nur den Ordnernamen preis, keinen Pfad. Zwei Worktrees sehen dadurch identisch aus. Raten ist hier schlimmer als nichts tun.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/wt-a/projekt",
+        "workspaceRoot": "/wt-a/projekt",
+        "processTree": []
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "processStartTimeMicros": 100,
+          "projectName": "projekt",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 501,
+          "processStartTimeMicros": 101,
+          "projectName": "projekt",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "safety",
+        "worktree"
+      ]
+    },
+    {
+      "id": "identical-worktrees-with-ancestry",
+      "title": "Gleichnamige Worktrees, aber Prozessabstammung bekannt",
+      "rationale": "Dieselbe Ausgangslage, aber der Agent laeuft nachweislich unter genau einem der beiden Fenster. Dann darf gesprungen werden.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/wt-b/projekt",
+        "workspaceRoot": "/wt-b/projekt",
+        "processTree": [
+          501
+        ]
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "processStartTimeMicros": 100,
+          "projectName": "projekt",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 501,
+          "processStartTimeMicros": 101,
+          "projectName": "projekt",
+          "isFocused": false,
+          "truth": true
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "worktree",
+        "ancestry"
+      ]
+    },
+    {
+      "id": "host-not-running",
+      "title": "Host beendet",
+      "rationale": "Kein Fenster heisst kein Sprung, nicht irgendein Sprung.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [],
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [],
+      "expect": "unbound",
+      "ageSeconds": 1,
+      "tags": [
+        "lifecycle"
+      ]
+    },
+    {
+      "id": "pid-reuse",
+      "title": "PID wiederverwendet",
+      "rationale": "Gleiche PID, andere Startzeit: ein anderer Prozess, kein Treffer.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [
+          500
+        ],
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 900,
+          "isFocused": false,
+          "truth": false,
+          "workspaceRoot": "/repo/gamma",
+          "projectName": "gamma",
+          "processStartTimeMicros": 7777
+        }
+      ],
+      "expect": "unbound",
+      "ageSeconds": 1,
+      "tags": [
+        "safety",
+        "pid-reuse"
+      ]
+    },
+    {
+      "id": "stale-capture",
+      "title": "Bindung ist zu alt",
+      "rationale": "Eindeutig, aber veraltet: der Planner muss verweigern statt blind zu springen.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [
+          500
+        ],
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "isFocused": false,
+          "truth": true,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 100
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 45,
+      "tags": [
+        "freshness"
+      ]
+    },
+    {
+      "id": "terminal-and-editor",
+      "title": "Terminal und Editor gleichzeitig offen",
+      "rationale": "Eine Terminal-Session darf nie im Editorfenster landen.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [
+          600
+        ],
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha",
+        "tty": "/dev/ttys004"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "isFocused": false,
+          "truth": false,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 100
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.apple.Terminal",
+          "pid": 600,
+          "isFocused": false,
+          "truth": true,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 200
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "cross-host"
+      ]
+    },
+    {
+      "id": "antigravity-window",
+      "title": "Antigravity IDE statt VS Code",
+      "rationale": "Der real benutzte Editor. Vor dem Host-Katalog war dieses Fenster unsichtbar.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [
+          700
+        ],
+        "pid": 900,
+        "processStartTimeMicros": 1000,
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.google.antigravity-ide",
+          "pid": 700,
+          "isFocused": false,
+          "truth": true,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 300
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "antigravity"
+      ]
+    },
+    {
+      "id": "two-antigravity-same-project",
+      "title": "Zwei Antigravity-Fenster im selben Projekt",
+      "rationale": "Ein Editor kann dasselbe Projekt zweimal offen haben. Ohne Fensterkennung bleibt das mehrdeutig.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [],
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.google.antigravity-ide",
+          "pid": 700,
+          "processStartTimeMicros": 300,
+          "projectName": "alpha",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.google.antigravity-ide",
+          "pid": 700,
+          "processStartTimeMicros": 300,
+          "projectName": "alpha",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "safety",
+        "antigravity"
+      ]
+    },
+    {
+      "id": "foreign-host-only",
+      "title": "Nur ein fremdes Fenster offen",
+      "rationale": "Fenster einer nicht unterstuetzten App duerfen nie als Ziel gelten.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [],
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.apple.Safari",
+          "pid": 800,
+          "isFocused": false,
+          "truth": false,
+          "workspaceRoot": "/repo/alpha",
+          "projectName": "alpha",
+          "processStartTimeMicros": 400
+        }
+      ],
+      "expect": "unbound",
+      "ageSeconds": 1,
+      "tags": [
+        "safety"
+      ]
+    },
+    {
+      "id": "exact-session-id",
+      "title": "Fenster meldet die Session-ID selbst",
+      "rationale": "Der Zielzustand: exakte Fensterkennung schlaegt jede Heuristik, auch bei gleichem Projektnamen.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "processTree": [],
+        "cwd": "/repo/alpha",
+        "workspaceRoot": "/repo/alpha"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 500,
+          "processStartTimeMicros": 100,
+          "projectName": "alpha",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 501,
+          "processStartTimeMicros": 101,
+          "projectName": "alpha",
+          "isFocused": false,
+          "sessionID": "s1",
+          "truth": true
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "locator",
+        "target-state"
+      ]
+    },
+    {
+      "id": "vscode-real-shape-distinct-names",
+      "title": "VS Code wie er real aussieht: eine PID, kein Pfad, nur Ordnernamen",
+      "rationale": "Aufgezeichnet mit nav-capture. Alle Fenster teilen die PID des Editors und melden keinen Workspace-Pfad. Unterschiedliche Namen bleiben trennbar.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "pid": 99001,
+        "processStartTimeMicros": 1784976100000000,
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": [
+          28426
+        ]
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "Social Media",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "OperatingSystem",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w3",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": true
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "captured",
+        "vscode",
+        "electron-shape"
+      ]
+    },
+    {
+      "id": "vscode-real-shape-same-name",
+      "title": "Zwei Fenster desselben Editors, gleicher Ordnername",
+      "rationale": "Dieselbe reale Form, aber gleicher Name. Weder PID noch Pfad trennen sie. Genau diese Luecke schliesst erst ein Fenster-Locator zur Hook-Zeit.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": [
+          28426
+        ]
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "captured",
+        "safety",
+        "locator-gap"
+      ]
+    },
+    {
+      "id": "vscode-real-shape-no-ancestry",
+      "title": "Reale VS-Code-Form ohne Prozessabstammung",
+      "rationale": "Der Agent laeuft nicht im Editor-Terminal, also fehlt die Abstammung. Uebrig bleibt der Ordnername, und ein Name allein darf nie binden. AISM verweigert korrekt, kann den Nutzer aber nicht zustellen. Genau diese Luecke schliesst der Fenster-Locator zur Hook-Zeit.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": []
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "Social Media",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "captured",
+        "locator-gap",
+        "safety"
+      ]
+    },
+    {
+      "id": "locator-closes-the-worktree-gap",
+      "title": "Gleicher Ordnername, aber Fenster-Locator vorhanden",
+      "rationale": "Exakt die Lage von vscode-real-shape-no-ancestry: eine PID, kein Pfad, gleicher Ordnername, keine Abstammung. Mit dem zur Hook-Zeit aufgezeichneten Fenster-Token ist sie eindeutig loesbar.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": [],
+        "hostWindowToken": "vsCodeFamily:0123456789abcdef"
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "windowLocatorToken": "vsCodeFamily:0123456789abcdef",
+          "truth": true
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "locator",
+        "worktree",
+        "target-state"
+      ]
+    },
+    {
+      "id": "tty-identifies-the-terminal-tab",
+      "title": "Terminal: TTY trennt zwei gleiche Fenster",
+      "rationale": "Das TTY lag im Pipeline seit jeher vor, wurde aber nie bewertet. Fuer Terminal-Hosts ist es exakt.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "tty": "/dev/ttys004",
+        "processTree": []
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.apple.Terminal",
+          "pid": 600,
+          "processStartTimeMicros": 200,
+          "projectName": "AISM",
+          "isFocused": false,
+          "tty": "/dev/ttys002",
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.apple.Terminal",
+          "pid": 600,
+          "processStartTimeMicros": 200,
+          "projectName": "AISM",
+          "isFocused": false,
+          "tty": "/dev/ttys004",
+          "truth": true
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "locator",
+        "tty"
+      ]
+    },
+    {
+      "id": "chooser-cause-a-same-basename",
+      "title": "Ursache a: drei VS-Code-Fenster, zwei mit gleichem Ordnernamen",
+      "rationale": "Abstammung und Ordnername treffen zwei Fenster gleich stark. Der Scorer muss mehrdeutig bleiben; nur die Auswahl durch den Nutzer darf hier ein Fenster aktivieren.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": [
+          28426
+        ],
+        "pid": 99001,
+        "processStartTimeMicros": 1784976100000000
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w3",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "Other",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "chooser",
+        "safety",
+        "vscode",
+        "electron-shape"
+      ]
+    },
+    {
+      "id": "chooser-cause-b-no-process-tree",
+      "title": "Ursache b: kein Prozessbaum, nur Ordnernamen",
+      "rationale": "Ohne Abstammung reicht ein passender Ordnername mit Host-Treffer (40) nicht fuer einen eindeutigen Sprung. Die Auswahl bleibt beim Nutzer.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": []
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "Other",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "chooser",
+        "safety",
+        "vscode",
+        "electron-shape"
+      ]
+    },
+    {
+      "id": "chooser-cause-c-title-mismatch",
+      "title": "Ursache c: Titel liefert keinen Ordnernamen",
+      "rationale": "Alle Fenster teilen die Editor-PID, aber kein Titel nennt einen Ordner. Abstammung allein trennt sie nicht, also mehrdeutig.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": [
+          28426
+        ],
+        "pid": 99001,
+        "processStartTimeMicros": 1784976100000000
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "isFocused": false,
+          "truth": false
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "ambiguous",
+      "ageSeconds": 1,
+      "tags": [
+        "chooser",
+        "safety",
+        "vscode",
+        "electron-shape"
+      ]
+    },
+    {
+      "id": "chooser-cause-d-ax-cg-twin-collapsed",
+      "title": "Ursache d: AX- und WindowServer-Kopie desselben Fensters zusammengefuehrt",
+      "rationale": "Vor der Zusammenfuehrung stand dasselbe Fenster zweimal in der Liste und die namenlose AX-Kopie verdraengte den Ordnernamen (40 zu 40). Nach Zwillingsabgleich und feldweisem Zusammenfuehren bleibt ein Kandidat pro Fenster mit Namen. Dieses Szenario haelt die Form nach der Zusammenfuehrung fest; die Zusammenfuehrung selbst pruefen DeferredWindowTokenTests und WindowResolutionServiceTests.",
+      "session": {
+        "provider": "claude-code",
+        "providerSessionID": "s1",
+        "cwd": "/repo/AISM",
+        "workspaceRoot": "/repo/AISM",
+        "processTree": [
+          28426
+        ],
+        "pid": 99001,
+        "processStartTimeMicros": 1784976100000000
+      },
+      "windows": [
+        {
+          "id": "w1",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "AISM",
+          "isFocused": false,
+          "truth": true
+        },
+        {
+          "id": "w2",
+          "hostBundleID": "com.microsoft.VSCode",
+          "pid": 28426,
+          "processStartTimeMicros": 1784976040067653,
+          "projectName": "Other",
+          "isFocused": false,
+          "truth": false
+        }
+      ],
+      "expect": "unique",
+      "ageSeconds": 1,
+      "tags": [
+        "chooser",
+        "vscode",
+        "electron-shape"
+      ]
+    }
+  ]
+}

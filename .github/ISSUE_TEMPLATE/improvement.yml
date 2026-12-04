@@ -1,0 +1,62 @@
+name: Improvement proposal
+description: Improve correctness, resilience, performance, UX, tests, docs, or maintainability.
+title: "improve: "
+labels:
+  - "type:improvement"
+  - "needs:triage"
+assignees:
+  - "41yannik"
+body:
+  - type: textarea
+    id: observation
+    attributes:
+      label: Current limitation
+      description: What is fragile, slow, confusing, risky, or unnecessarily difficult today?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      options:
+        - Correctness or data integrity
+        - Privacy or security
+        - Reliability or recovery
+        - Performance or resource use
+        - User experience or accessibility
+        - Testing or observability
+        - Documentation or maintainability
+        - Build, CI, packaging, or release
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed improvement
+      description: Describe a focused, reviewable change and important tradeoffs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification and acceptance
+      description: How will tests, measurements, or manual checks prove the improvement?
+      placeholder: |
+        - [ ] Regression test…
+        - [ ] Full suite…
+        - [ ] Documentation…
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope confirmation
+      options:
+        - label: This can be implemented as one focused branch and pull request, or has been split into smaller issues.
+          required: true
+        - label: I searched existing issues and the improvement/MVP plan for duplicates.
+          required: true

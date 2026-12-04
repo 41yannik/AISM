@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+      Without a declared development region the packaged app constrains
+      localized lookups in the nested SwiftPM resource bundle to an empty
+      language list, and String(localized:) returns raw keys ("settings.info.tab")
+      instead of the German strings that are right there in de.lproj.
+    -->
+    <key>CFBundleDevelopmentRegion</key>
+    <string>de</string>
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
+    <key>CFBundleIdentifier</key>
+    <string>de.yannik.AISessionMonitor</string>
+    <key>CFBundleName</key>
+    <string>AISessionMonitor</string>
+    <key>CFBundleDisplayName</key>
+    <string>AISessionMonitor</string>
+    <key>CFBundleExecutable</key>
+    <string>AISessionMonitor</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD__</string>
+    <key>AISMReleaseChannel</key>
+    <string>__RELEASE_CHANNEL__</string>
+    <key>AISMSourceRevision</key>
+    <string>__SOURCE_REVISION__</string>
+    <key>AISMSourceState</key>
+    <string>__SOURCE_STATE__</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Yannik Huber</string>
+    <!--
+      Required before the app may send a single AppleEvent. Without this key
+      macOS terminates the process on the first attempt rather than showing a
+      dialog. It is what lets the Terminal jump land on the exact TAB instead
+      of only on the window.
+    -->
+    <key>NSAppleEventsUsageDescription</key>
+    <string>AISessionMonitor springt damit in genau den Terminal-Tab, in dem die Sitzung läuft. Es liest nur das TTY-Gerät der Tabs und wählt einen aus; Inhalte werden nie gelesen.</string>
+</dict>
+</plist>

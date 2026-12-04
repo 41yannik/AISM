@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://aisessionmonitor.yannik-h-huber.de/sitemap.xml

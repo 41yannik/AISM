@@ -1,0 +1,193 @@
+# Template for an automated macOS Developer-ID signing and notarization release workflow (CIC-006).
+#
+# Why this lives under packaging/github-actions/ instead of .github/workflows/:
+# `.github/workflows/security.yml` intentionally enforces a credential-free CI policy
+# (`Audit secret and signing references`) and blocks any workflow under `.github/workflows/`
+# that references signing or notarization secrets.
+#
+# Activation steps (owner, after Apple Developer ID and App Store Connect API key exist):
+# 1. Create GitHub Actions Environment `release` with required reviewer approval AND
+#    deployment branch rule restricted to `main`.
+# 2. Store these Environment Secrets in `release`:
+#    - APPLE_DEVELOPER_P12_BASE64       (base64-encoded Developer ID Application .p12)
+#    - APPLE_DEVELOPER_P12_PASSWORD     (password of the .p12 archive)
+#    - APPLE_DEVELOPER_IDENTITY         ("Developer ID Application: <Name> (<TEAMID>)")
+#    - APPLE_NOTARY_KEY_P8_BASE64       (base64-encoded App Store Connect API .p8 key)
+#    - APPLE_NOTARY_KEY_ID              (App Store Connect Key ID)
+#    - APPLE_NOTARY_ISSUER_ID           (App Store Connect Issuer UUID)
+# 3. Explicitly allow this single release workflow in `.github/workflows/security.yml`.
+# 4. Copy this template to `.github/workflows/release.yml`, run one `publish_draft: false`
+#    dry run on `main` to confirm notary profile lookup in the ephemeral keychain, then
+#    supply approved release notes (with absolute URLs and without DRAFT/NO-GO markers).
+
+name: Release DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "Target architecture (arm64 or 'arm64 x86_64')"
+        required: true
+        default: "arm64"
+        type: choice
+        options:
+          - "arm64"
+          - "arm64 x86_64"
+      notes_file:
+        description: "Path to approved release notes markdown file (must not contain ENTWURF or NO-GO)"
+        required: true
+        default: "docs/release/release-notes-0.1.0-beta.md"
+        type: string
+      publish_draft:
+        description: "Upload signed artifacts to a Draft GitHub Release (false = sign/notarize dry-run only)"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Job 1: Credential-free quality gate (contents: read only, no release environment).
+  verify:
+    name: Quality gate before signing
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up required plugin test runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18.0"
+
+      - name: Run full quality gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/lint-swift.sh --full
+          swift build --build-tests
+          swift test
+
+  # Job 2: Signing, notarization and Draft Release creation (runs only after verify passes on main).
+  sign-and-publish:
+    name: Sign, notarize and create Draft Release
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify approved release notes before signing
+        if: ${{ inputs.publish_draft }}
+        shell: bash
+        env:
+          NOTES_FILE: ${{ inputs.notes_file }}
+        run: |
+          set -euo pipefail
+          test -s "$NOTES_FILE" && test -r "$NOTES_FILE"
+          if grep -qiE 'ENTWURF|DRAFT|NO-GO|nicht freigegeben' "$NOTES_FILE"; then
+            echo "Refusing to publish draft/NO-GO release notes: $NOTES_FILE" >&2
+            exit 1
+          fi
+
+      - name: Build, sign and notarize DMG in ephemeral keychain
+        shell: bash
+        env:
+          P12_B64: ${{ secrets.APPLE_DEVELOPER_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_P12_PASSWORD }}
+          DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_IDENTITY }}
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          TARGET_ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d "${RUNNER_TEMP}/aism-release.XXXXXX")"
+          KEYCHAIN="${WORK}/signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          P12_FILE="${WORK}/devid.p12"
+          NOTARY_P8="${WORK}/notary.p8"
+          OUT_DIR="${RUNNER_TEMP}/aism-release-out"
+          ORIG_DEFAULT_KEYCHAIN="$(security default-keychain -d user | tr -d '[:space:]"')"
+          mkdir -p "$OUT_DIR"
+
+          cleanup() {
+            if [ -n "$ORIG_DEFAULT_KEYCHAIN" ]; then
+              security default-keychain -d user -s "$ORIG_DEFAULT_KEYCHAIN" >/dev/null 2>&1 || true
+            fi
+            security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true
+            rm -rf "$WORK"
+          }
+          trap cleanup EXIT
+
+          printf '%s' "$P12_B64" | base64 --decode > "$P12_FILE"
+          chmod 0600 "$P12_FILE"
+          printf '%s' "$NOTARY_KEY_B64" | base64 --decode > "$NOTARY_P8"
+          chmod 0600 "$NOTARY_P8"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$P12_FILE" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          # Make the ephemeral keychain the user default so `xcrun notarytool submit --keychain-profile`
+          # inside `scripts/make-dmg.sh` and `scripts/package-app.sh` resolves the profile without needing `--keychain`.
+          security default-keychain -d user -s "$KEYCHAIN"
+
+          xcrun notarytool store-credentials "aism-ci-notary" \
+            --keychain "$KEYCHAIN" \
+            --key "$NOTARY_P8" \
+            --key-id "$NOTARY_KEY_ID" \
+            --issuer "$NOTARY_ISSUER_ID"
+
+          ./scripts/make-dmg.sh \
+            --output "$OUT_DIR" \
+            --arch "$TARGET_ARCH" \
+            --developer-id "$DEVELOPER_ID" \
+            --notarize \
+            --keychain-profile "aism-ci-notary"
+
+          ls -la "$OUT_DIR"
+
+      - name: Create Draft GitHub Release
+        if: ${{ inputs.publish_draft }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES_FILE: ${{ inputs.notes_file }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source config/release.env
+          TAG="v${APP_VERSION}-build.${APP_BUILD}"
+          OUT_DIR="${RUNNER_TEMP}/aism-release-out"
+          gh release create "$TAG" \
+            "$OUT_DIR/AISessionMonitor-${APP_VERSION}.dmg" \
+            "$OUT_DIR/AISessionMonitor-${APP_VERSION}.dmg.sha256" \
+            "$OUT_DIR/AISessionMonitor.build.json" \
+            "$OUT_DIR/verify-installed-build.sh" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "AISessionMonitor ${APP_VERSION} (Build ${APP_BUILD})" \
+            --notes-file "$NOTES_FILE"

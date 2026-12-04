@@ -1,0 +1,15 @@
+# devkit: pre-commit gates for Swift projects.
+# Activate once per repo with: lefthook install
+
+pre-commit:
+  parallel: true
+  commands:
+    secrets:
+      run: if [ -f .gitleaks-baseline.json ]; then gitleaks git --staged --redact --no-banner --baseline-path .gitleaks-baseline.json; else gitleaks git --staged --redact --no-banner; fi
+
+pre-push:
+  commands:
+    secrets-full:
+      # Catches anything that slipped in via --no-verify before it leaves the machine.
+      # A reviewed .gitleaks-baseline.json silences only known historical findings.
+      run: if [ -f .gitleaks-baseline.json ]; then gitleaks git --redact --no-banner --baseline-path .gitleaks-baseline.json; else gitleaks git --redact --no-banner; fi
