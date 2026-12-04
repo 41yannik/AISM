@@ -1007,6 +1007,48 @@ h3 {
   font-size: 0.96rem;
 }
 
+/* FAQ Section */
+.faq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.faq-item {
+  background-color: var(--bg-graphite);
+  border: 1px solid var(--border-grey);
+  border-top-color: var(--border-glass-top);
+  border-radius: var(--radius-card);
+  padding: 1.4rem 1.5rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.faq-item h3 {
+  font-size: 1.04rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.faq-item p {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.faq-item a {
+  color: var(--signal-yellow);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.faq-item a:hover {
+  color: var(--signal-yellow-hover);
+}
+
 /* Legal pages prose layout */
 .legal-page {
   padding: 3.5rem 0 4.5rem;
@@ -1111,12 +1153,14 @@ h3 {
   padding: 0;
 }
 
-.footer-links a {
+.footer-links a,
+.footer-brand a {
   color: var(--text-soft);
   text-decoration: none;
 }
 
-.footer-links a:hover {
+.footer-links a:hover,
+.footer-brand a:hover {
   color: var(--signal-yellow);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -1139,7 +1183,8 @@ h3 {
   .guide-grid,
   .download-grid,
   .steps-grid,
-  .notes-grid {
+  .notes-grid,
+  .faq-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

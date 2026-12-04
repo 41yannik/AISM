@@ -3,23 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AISessionMonitor (AISM) | Privacy-first macOS Menu-Bar Monitor for AI Coding Sessions</title>
-  <meta name="description" content="Free, MIT-licensed macOS menu-bar monitor for local AI coding sessions. Track Claude Code, Codex, Antigravity, and more without storing prompts or responses.">
+  <title>AISessionMonitor (AISM) | macOS AI Coding Session Monitor</title>
+  <meta name="description" content="Free, MIT open-source macOS menu bar monitor for Claude Code, OpenAI Codex, Antigravity, Cursor, Grok &amp; OpenCode. Local AI session tracker with zero telemetry.">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <meta name="author" content="Yannik Huber">
   <link rel="canonical" href="https://aisessionmonitor.yannik-h-huber.de/">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="AISessionMonitor">
-  <meta property="og:title" content="AISessionMonitor (AISM) | Privacy-first macOS Monitor for Local AI Coding Sessions">
-  <meta property="og:description" content="Free and open-source (MIT) macOS menu-bar app that tracks parallel local AI coding sessions without storing prompts or responses.">
+  <meta property="og:title" content="AISessionMonitor (AISM) | macOS Menu Bar Monitor for AI Coding Sessions">
+  <meta property="og:description" content="Free, MIT open-source macOS menu bar monitor for Claude Code, OpenAI Codex, Antigravity, Cursor, Grok, and OpenCode. Local AI coding session tracker with zero telemetry and zero prompt storage.">
   <meta property="og:url" content="https://aisessionmonitor.yannik-h-huber.de/">
   <meta property="og:image" content="https://aisessionmonitor.yannik-h-huber.de/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="AISessionMonitor dark matte preview card for macOS">
+  <meta property="og:image:alt" content="AISessionMonitor dark matte macOS menu bar monitor preview card">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="AISessionMonitor (AISM) | Privacy-first macOS Monitor for AI Coding Sessions">
-  <meta name="twitter:description" content="Free and open-source (MIT) macOS menu-bar monitor for local AI coding sessions. Zero telemetry, no prompts stored.">
+  <meta name="twitter:title" content="AISessionMonitor (AISM) | macOS Menu Bar Monitor for AI Coding">
+  <meta name="twitter:description" content="Free, MIT open-source local AI coding session tracker for macOS Apple Silicon. Track Claude Code, Codex, Antigravity, Cursor, Grok &amp; OpenCode with zero telemetry.">
   <meta name="twitter:image" content="https://aisessionmonitor.yannik-h-huber.de/og-image.png">
 
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2308090B'/%3E%3Crect x='11' y='21' width='42' height='22' rx='6' fill='none' stroke='%23FFFFFF' stroke-width='3'/%3E%3Cline x1='11' y1='28' x2='53' y2='28' stroke='%23FFFFFF' stroke-width='2.5'/%3E%3Ccircle cx='21' cy='35.5' r='3' fill='%23FFFFFF'/%3E%3Ccircle cx='32' cy='35.5' r='3' fill='%23FFFFFF'/%3E%3Ccircle cx='43' cy='35.5' r='3' fill='%23FFFFFF'/%3E%3C/svg%3E">
@@ -30,9 +32,14 @@
     "@context": "https://schema.org",
     "@type": ["SoftwareApplication", "SoftwareSourceCode"],
     "name": "AISessionMonitor (AISM)",
-    "description": "Privacy-first, MIT-licensed macOS menu-bar monitor for local AI coding sessions across terminals and editors, without storing prompts or responses.",
+    "alternateName": "AISM",
+    "description": "Free, privacy-first, MIT-licensed macOS menu bar monitor and local AI coding session tracker for Claude Code, OpenAI Codex, Antigravity, Cursor, Grok, and OpenCode on Apple Silicon, with zero telemetry and zero prompt storage.",
     "applicationCategory": "DeveloperApplication",
+    "applicationSubCategory": "AI Coding Session Monitor",
     "operatingSystem": "macOS 14+",
+    "softwareRequirements": "macOS 14.0 (Sonoma) or later on Apple Silicon (arm64)",
+    "processorRequirements": "Apple Silicon (arm64)",
+    "programmingLanguage": "Swift",
     "softwareVersion": "0.1.0",
     "isAccessibleForFree": true,
     "offers": {
@@ -40,16 +47,89 @@
       "price": "0",
       "priceCurrency": "USD"
     },
+    "featureList": [
+      "Local macOS menu bar status rail and 760 x 440 Session Board (Option + Cmd + M)",
+      "Allowlisted aism-relay over chmod 0600 Unix domain socket with zero prompt or response storage",
+      "Ownership-safe hook integration for Claude Code, OpenAI Codex, Antigravity, Cursor, Grok, OpenCode, and more",
+      "Optional verified window jumping for Terminal, iTerm2, Ghostty, VS Code, and Cursor",
+      "Zero telemetry, zero accounts, zero third-party Swift package dependencies, MIT open source"
+    ],
     "license": "https://opensource.org/licenses/MIT",
     "codeRepository": "https://github.com/41yannik/AISM",
     "url": "https://aisessionmonitor.yannik-h-huber.de/",
     "downloadUrl": "https://github.com/41yannik/AISM/releases",
+    "releaseNotes": "https://aisessionmonitor.yannik-h-huber.de/#release-notes",
     "image": "https://aisessionmonitor.yannik-h-huber.de/og-image.png",
+    "sameAs": [
+      "https://github.com/41yannik/AISM",
+      "https://yannik-h-huber.de/"
+    ],
     "author": {
       "@type": "Person",
       "name": "Yannik Huber",
-      "url": "https://yannik-h-huber.de/"
+      "url": "https://yannik-h-huber.de/",
+      "sameAs": [
+        "https://yannik-h-huber.de/",
+        "https://github.com/41yannik"
+      ]
     }
+  }
+  </script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How does AISessionMonitor track Claude Code and OpenAI Codex without reading prompts?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "AISessionMonitor receives structured lifecycle events from local tool hooks, local OpenTelemetry (OTLP), and local state files through an allowlisted binary called aism-relay over a user-only chmod 0600 Unix domain socket. The relay drops prompts, responses, raw notification text, and full window titles before anything reaches SessionStore."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does AISessionMonitor work completely offline with zero telemetry?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Session monitoring runs 100% locally on your Mac with zero telemetry, zero analytics, and no AISM account. Outbound HTTPS calls are strictly opt-in and limited to optional Keychain-backed quota lookups on eight allowlisted vendor hosts and manual Ed25519-verified update checks."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I install the ad-hoc signed DMG on macOS Sequoia or Tahoe?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Download AISessionMonitor-0.1.0.dmg and verify its SHA-256 checksum (acb1505a08c74a5532c75b9bf570490f5ba6136f211102ca525ff9022a629cde). Copy the app into /Applications, attempt one launch, then approve it under System Settings -> Privacy & Security -> Open Anyway, or run xattr -dr com.apple.quarantine /Applications/AISessionMonitor.app in Terminal."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which AI coding tools and terminals are supported on macOS?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "In v0.1.0 Pre-Release, Claude Code, OpenAI Codex, and Antigravity are live-verified. Ownership-safe beta adapters are included for Grok, OpenCode, Cursor, Qwen Code, Kimi Code, MiMo Code, Muse Code, Gemini CLI, Cline, Factory Droid, and Mistral Vibe, plus manual relay support for Kilo Code and Llama across Terminal, iTerm2, Ghostty, VS Code, and Cursor."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is AISessionMonitor free, open source, and safe to uninstall?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. AISessionMonitor is free, published under the MIT License on GitHub, and has zero third-party Swift package dependencies. You can build it locally from source with Xcode, and Settings > Privacy includes one-click removal of AISM hook entries and local session state without touching your own hooks."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does AISessionMonitor require macOS Accessibility permission?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Menu bar status monitoring and the Session Board work completely without Accessibility permission. Granting Accessibility under Settings > Permissions is optional and enables safe window jumping straight to verified Terminal, iTerm2, Ghostty, VS Code, or Cursor windows without activating ambiguous matches."
+        }
+      }
+    ]
   }
   </script>
 </head>
@@ -76,6 +156,7 @@
         <a href="#clients">AI Clients</a>
         <a href="#installation">Setup Guide</a>
         <a href="#release-notes">Release Notes</a>
+        <a href="#faq">FAQ</a>
         <a href="https://github.com/41yannik/AISM" rel="noopener noreferrer">GitHub</a>
         <a class="nav-cta" href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">v0.1.0 Releases</a>
       </nav>
@@ -90,9 +171,9 @@
             <span class="version-dot" aria-hidden="true"></span>
             <span>v0.1.0 (Build 2) · Free &amp; Open Source (MIT) · Apple Silicon</span>
           </div>
-          <h1 id="hero-title">Every local AI session. One view.</h1>
+          <h1 id="hero-title">Every local AI coding session. One macOS menu bar view.</h1>
           <p class="hero-lead">
-            AISessionMonitor (AISM) is a free, MIT-licensed macOS menu-bar app for parallel AI coding sessions. See at a glance which session is working, waiting for input, done, or uncertain. Prompts and responses are never stored.
+            AISessionMonitor (AISM) is a free, MIT open-source macOS menu bar monitor and local AI coding session tracker for Apple Silicon. Track parallel Claude Code, OpenAI Codex, Antigravity, Cursor, Grok, and OpenCode sessions in real time to see which agent is working, waiting for input, done, or uncertain, with zero telemetry and zero prompt storage.
           </p>
 
           <div class="cta-group">
@@ -180,7 +261,7 @@
         <div class="showcase-grid">
           <figure class="snapshot-card">
             <div class="snapshot-media">
-              <img src="./assets/snapshot-compact-rail.png" width="960" height="600" alt="AISM compact always-on-top menu-bar rail with five status dots and a non-activating hover card showing Needs Input status, client metadata, and usage limits">
+              <img src="./assets/snapshot-compact-rail.png" width="960" height="600" fetchpriority="high" alt="AISessionMonitor compact always-on-top macOS menu bar rail with five status dots and a non-activating hover card showing Needs Input status, client metadata, and usage limits">
             </div>
             <figcaption class="snapshot-body">
               <div class="snapshot-meta">
@@ -381,8 +462,8 @@ cd AISM
     <section class="section" id="clients" aria-labelledby="clients-heading">
       <div class="container">
         <div class="section-header">
-          <p class="section-kicker">Supported AI Clients</p>
-          <h2 id="clients-heading">Honest coverage matrix for v0.1.0 Pre-Release</h2>
+          <p class="section-kicker">Supported AI Coding Clients</p>
+          <h2 id="clients-heading">Claude Code, OpenAI Codex, Antigravity, Cursor, Grok &amp; OpenCode matrix</h2>
           <p>
             Automatic setup writes ownership-safe entries into each tool's local configuration while preserving your existing hooks. Only the first three clients have been verified with real live signals so far.
           </p>
@@ -406,7 +487,7 @@ cd AISM
                 <td>Hook signals and subscription limits observed live; full acceptance matrix still open.</td>
               </tr>
               <tr>
-                <td class="provider-name">Codex</td>
+                <td class="provider-name">OpenAI Codex</td>
                 <td><span class="badge badge--live">Live-verified</span></td>
                 <td>Automatic hooks &amp; local OTel</td>
                 <td>Hook signals, rollout limits, and headless runs observed live; full interactive matrix open.</td>
@@ -661,7 +742,63 @@ cd AISM
         </div>
 
         <div class="notice-box" role="note">
-          <strong>Issues &amp; Contributions:</strong> Report bugs, request adapters, or open pull requests on <a href="https://github.com/41yannik/AISM/issues" rel="noopener noreferrer">GitHub Issues</a>, or email <a href="mailto:yannik_huber@gmx.de?subject=AISM%20Feedback">yannik_huber@gmx.de</a>.
+          <strong>Issues, Docs &amp; Security:</strong> Explore the <a href="https://github.com/41yannik/AISM/tree/main/docs" rel="noopener noreferrer">architecture and provider docs</a>, review the <a href="https://github.com/41yannik/AISM/blob/main/SECURITY.md" rel="noopener noreferrer">Security Policy</a>, report bugs on <a href="https://github.com/41yannik/AISM/issues" rel="noopener noreferrer">GitHub Issues</a>, or email <a href="mailto:yannik_huber@gmx.de?subject=AISM%20Feedback">yannik_huber@gmx.de</a>.
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--alt" id="faq" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Frequently Asked Questions</p>
+          <h2 id="faq-heading">Privacy, offline tracking, Gatekeeper, and AI client support</h2>
+          <p>
+            Direct technical answers on how this local macOS AI coding session tracker works, how it protects your prompts, and how to install v0.1.0 on Apple Silicon.
+          </p>
+        </div>
+
+        <div class="faq-grid">
+          <article class="faq-item">
+            <h3>How does AISessionMonitor track Claude Code and OpenAI Codex without reading prompts?</h3>
+            <p>
+              AISessionMonitor receives structured lifecycle events from local tool hooks, local OpenTelemetry (OTLP), and local state files through an allowlisted binary called <code class="inline-code">aism-relay</code> over a user-only <code class="inline-code">chmod 0600</code> Unix domain socket. The relay drops prompts, responses, raw notification text, and full window titles before anything reaches <code class="inline-code">SessionStore</code>.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>Does AISessionMonitor work completely offline with zero telemetry?</h3>
+            <p>
+              Yes. Session monitoring runs 100% locally on your Mac with zero telemetry, zero analytics, and no AISM account. Outbound HTTPS calls are strictly opt-in and limited to optional Keychain-backed quota lookups on eight allowlisted vendor hosts and manual Ed25519-verified update checks.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>How do I install the ad-hoc signed DMG on macOS Sequoia or Tahoe?</h3>
+            <p>
+              Download <code class="inline-code">AISessionMonitor-0.1.0.dmg</code> and verify its SHA-256 checksum (<code class="inline-code">acb1505a08c74a5532c75b9bf570490f5ba6136f211102ca525ff9022a629cde</code>). Copy the app into <code class="inline-code">/Applications</code>, attempt one launch, then approve it under <code class="inline-code">System Settings -&gt; Privacy &amp; Security -&gt; Open Anyway</code>, or run <code class="inline-code">xattr -dr com.apple.quarantine /Applications/AISessionMonitor.app</code> in Terminal.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>Which AI coding tools and terminals are supported on macOS?</h3>
+            <p>
+              In v0.1.0 Pre-Release, Claude Code, OpenAI Codex, and Antigravity are live-verified. Ownership-safe beta adapters are included for Grok, OpenCode, Cursor, Qwen Code, Kimi Code, MiMo Code, Muse Code, Gemini CLI, Cline, Factory Droid, and Mistral Vibe, plus manual relay support for Kilo Code and Llama across Terminal, iTerm2, Ghostty, VS Code, and Cursor.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>Is AISessionMonitor free, open source, and safe to uninstall?</h3>
+            <p>
+              Yes. AISessionMonitor is free, published under the MIT License on <a href="https://github.com/41yannik/AISM" rel="noopener noreferrer">GitHub</a>, and has zero third-party Swift package dependencies. You can build it locally from source with Xcode, and <strong>Settings &gt; Privacy</strong> includes one-click removal of AISM hook entries and local session state without touching your own hooks.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>Does AISessionMonitor require macOS Accessibility permission?</h3>
+            <p>
+              No. Menu bar status monitoring and the Session Board work completely without Accessibility permission. Granting Accessibility under <strong>Settings &gt; Permissions</strong> is optional and enables safe window jumping straight to verified Terminal, iTerm2, Ghostty, VS Code, or Cursor windows without activating ambiguous matches.
+            </p>
+          </article>
         </div>
       </div>
     </section>
@@ -670,13 +807,16 @@ cd AISM
   <footer class="site-footer">
     <div class="container">
       <div class="footer-inner">
-        <div>
-          <strong>AISessionMonitor</strong> · MIT License · v0.1.0 Pre-Release · Yannik Huber
+        <div class="footer-brand">
+          <strong>AISessionMonitor</strong> · MIT License · v0.1.0 Pre-Release · <a href="https://yannik-h-huber.de/" rel="noopener noreferrer">Yannik Huber</a>
         </div>
         <nav aria-label="Legal and project links">
           <ul class="footer-links">
             <li><a href="https://github.com/41yannik/AISM" rel="noopener noreferrer">GitHub</a></li>
             <li><a href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">Releases</a></li>
+            <li><a href="https://github.com/41yannik/AISM/tree/main/docs" rel="noopener noreferrer">Docs</a></li>
+            <li><a href="https://github.com/41yannik/AISM/blob/main/SECURITY.md" rel="noopener noreferrer">Security</a></li>
+            <li><a href="https://yannik-h-huber.de/" rel="noopener noreferrer">yannik-h-huber.de</a></li>
             <li><a href="https://yannik-h-huber.de/impressum/" rel="noopener noreferrer">Imprint / Impressum</a></li>
             <li><a href="./datenschutz.html">Privacy / Datenschutz</a></li>
           </ul>
