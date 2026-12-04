@@ -1,4 +1,29 @@
+# Standard search crawlers
+User-agent: Googlebot
+Allow: /
+
+# AI search and answer engine crawlers
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+# All other crawlers
 User-agent: *
 Allow: /
 
+# Machine-readable site index: https://aisessionmonitor.yannik-h-huber.de/llms.txt
 Sitemap: https://aisessionmonitor.yannik-h-huber.de/sitemap.xml
