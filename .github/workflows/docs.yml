@@ -1,0 +1,43 @@
+name: Docs
+
+# Static documentation and source-state gates on Linux (1x). This complements
+# ci.yml, which runs the macOS build/test only when package-relevant files
+# change. Docs-only PRs still get the existence, dead-link, retired-wording,
+# UI-contract and package-fingerprint checks here, without burning macOS (10x)
+# minutes. It runs on every PR and main push because the checks are cheap and a
+# secret, dead link or stale contract can land in any file.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Documentation and source-state checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Check current documentation baseline and links (static)
+        env:
+          # No Swift toolchain on this runner. Skip only the swift-test-count
+          # synchronization (the macOS CI job owns that via the real
+          # `swift test` log); every static gate still runs.
+          AISM_SKIP_TEST_COUNT: "1"
+        run: ./scripts/check-current-docs.sh
+
+      - name: Check package source-state classification
+        run: ./scripts/test-source-state.sh

@@ -1,0 +1,12 @@
+{
+  "payload" : {
+    "build" : 2,
+    "dmgURL" : "https://aisessionmonitor.yannik-h-huber.de/#download",
+    "product" : "de.yannik.AISessionMonitor",
+    "releaseNotesURL" : "https://aisessionmonitor.yannik-h-huber.de/#release-notes",
+    "scheme" : 1,
+    "sha256" : "acb1505a08c74a5532c75b9bf570490f5ba6136f211102ca525ff9022a629cde",
+    "version" : "0.1.0"
+  },
+  "signature" : "PVSNaZLTqPxaVKozTE6e3UlvtgBeym4Kj7X6bNZ9TziEnaZ9FtAVqv1mFYz95Jwy++G/B929jglfgE4OX/RjCg=="
+}

@@ -1,0 +1,162 @@
+name: PR Governance
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
+      - ready_for_review
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-governance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  governance:
+    name: PR Governance
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Write access is scoped to this job, not the workflow, so a job added
+    # later starts read-only.
+    permissions:
+      contents: read
+      pull-requests: write # publishes the governance review as a PR comment
+
+    steps:
+      - name: Review pull request policy
+        id: policy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          pr_number=$(jq -r '.pull_request.number' "$GITHUB_EVENT_PATH")
+          author=$(jq -r '.pull_request.user.login' "$GITHUB_EVENT_PATH")
+          title=$(jq -r '.pull_request.title' "$GITHUB_EVENT_PATH")
+          body=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH")
+          changed_files=$(jq -r '.pull_request.changed_files' "$GITHUB_EVENT_PATH")
+          additions=$(jq -r '.pull_request.additions' "$GITHUB_EVENT_PATH")
+          deletions=$(jq -r '.pull_request.deletions' "$GITHUB_EVENT_PATH")
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr_number/files" --jq '.[].filename')
+
+          failures=()
+          warnings=()
+          is_dependabot=false
+
+          if [[ "$author" == "dependabot[bot]" ]]; then
+            is_dependabot=true
+          fi
+
+          if [[ ! "$title" =~ ^(feat|fix|improve|docs|chore|test|ci|build|refactor|perf|revert)(\([a-z0-9._/-]+\))?:[[:space:]].+ ]]; then
+            failures+=("Title must use a conventional prefix such as feat:, fix:, improve:, docs:, or chore:.")
+          fi
+
+          if [[ "$is_dependabot" == "false" ]]; then
+            for section in "## What changed" "## Why" "## Validation" "## Notes for reviewers"; do
+              if ! grep -Fqi "$section" <<<"$body"; then
+                failures+=("PR body is missing '$section'.")
+              fi
+            done
+
+            if grep -Eq '^[[:space:]]*-[[:space:]]*\[[[:space:]]\]' <<<"$body"; then
+              failures+=("Complete every PR checklist item before requesting merge.")
+            fi
+          else
+            # Actions only: the Swift package takes no third-party
+            # dependencies, so a bot PR touching Package.swift or a
+            # Package.resolved is never in policy.
+            disallowed_bot_files=$(grep -Ev '^\.github/(workflows/[^/]+\.ya?ml|dependabot\.ya?ml)$' <<<"$files" || true)
+            if [[ -n "$disallowed_bot_files" ]]; then
+              failures+=("Dependabot PR changes files outside the approved GitHub Actions manifests: $disallowed_bot_files")
+            fi
+          fi
+
+          source_count=$(grep -Ec '^Sources/' <<<"$files" || true)
+          test_count=$(grep -Ec '^Tests/' <<<"$files" || true)
+          docs_count=$(grep -Ec '^(README\.md|CONTRIBUTING\.md|docs/)' <<<"$files" || true)
+
+          if (( source_count > 0 && test_count == 0 )); then
+            failures+=("Source files changed without a corresponding test change.")
+          fi
+
+          if grep -Eq '(^|/)(\.build|dist|\.DS_Store|\.env)(/|$)' <<<"$files"; then
+            failures+=("Generated output or local environment files must not be committed.")
+          fi
+
+          if (( changed_files > 50 || additions + deletions > 1200 )); then
+            warnings+=("Large change: consider splitting it into smaller reviewable pull requests.")
+          fi
+
+          # Signing material, sensitive boundaries and the security-review
+          # gate. A function so the rules can be exercised locally against a
+          # synthetic file list and PR body.
+          review_security_paths() { # <changed-files> <pr-body>
+            local changed="$1" pr_body="$2" hits
+            # No committed file matches this today (checked against git
+            # ls-files), so no fixture exemption exists. Case-insensitive so
+            # an upper-case extension cannot slip through.
+            hits=$(grep -Ei '\.(p12|pfx|cer|crt|pem|key|priv|mobileprovision|provisionprofile|keychain(-db)?)$|(^|/)AuthKey_[^/]*\.p8$' <<<"$changed" || true)
+            if [[ -n "$hits" ]]; then
+              failures+=("Signing material, certificates, or private keys must not be committed: $(tr '\n' ' ' <<<"$hits")")
+            fi
+
+            if grep -Eq '^(Sources/(HookContract|RelayKit|ServerKit|Persistence|AccountKit|OTLPKit|AccessibilityKit)/|Sources/SessionSourceKit/.*Transcript|Resources/Info\.plist$|Resources/AISessionMonitor\.entitlements$|scripts/(package-app|verify-installed-build|create-local-signing-identity|make-dmg)\.sh$|\.github/workflows/)' <<<"$changed"; then
+              warnings+=("Privacy, IPC, persistence, credential, entitlement, packaging, CI, or app identity boundary changed; review migration and sensitive-data impact closely.")
+            fi
+
+            hits=$(grep -E '(^|/)[^/]+\.entitlements$|^scripts/(package-app|verify-installed-build|create-local-signing-identity|make-dmg)\.sh$' <<<"$changed" || true)
+            if [[ -n "$hits" ]] && ! grep -Eq '^Security review:[[:space:]]*[^[:space:]]' <<<"${pr_body//$'\r'/}"; then
+              failures+=("Entitlements or packaging/signing scripts changed: add a line starting 'Security review:' to the PR body that names who reviewed it and what was checked. Changed: $(tr '\n' ' ' <<<"$hits")")
+            fi
+          }
+
+          review_security_paths "$files" "$body"
+
+          review_file="$RUNNER_TEMP/aism-pr-review.md"
+          {
+            echo '<!-- aism-automated-pr-review -->'
+            echo '## Automated PR governance review'
+            echo
+            echo "Author: **$author** · Dependabot policy: **$is_dependabot**"
+            echo
+            echo "Changed files: **$changed_files** · source: **$source_count** · tests: **$test_count** · docs: **$docs_count** · diff: **+$additions / -$deletions**"
+            echo
+            if (( ${#failures[@]} == 0 )); then
+              echo '✅ Required repository policy checks passed.'
+            else
+              echo '❌ Required repository policy checks failed:'
+              for item in "${failures[@]}"; do echo "- $item"; done
+            fi
+            if (( ${#warnings[@]} > 0 )); then
+              echo
+              echo 'Review attention:'
+              for item in "${warnings[@]}"; do echo "- $item"; done
+            fi
+            echo
+            echo 'This policy review complements Swift tests and human/Copilot review; it does not prove functional correctness.'
+          } | tee "$review_file" >> "$GITHUB_STEP_SUMMARY"
+
+          if (( ${#failures[@]} > 0 )); then
+            exit 1
+          fi
+
+      - name: Publish review when PR becomes reviewable
+        if: >-
+          always() &&
+          github.event.pull_request.draft == false &&
+          (github.event.action == 'opened' || github.event.action == 'ready_for_review')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr review "$PR_NUMBER" --comment --body-file "$RUNNER_TEMP/aism-pr-review.md"

@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AISessionMonitor (AISM) | Privacy-first macOS Menu-Bar Monitor for AI Coding Sessions</title>
+  <meta name="description" content="Free, MIT-licensed macOS menu-bar monitor for local AI coding sessions. Track Claude Code, Codex, Antigravity, and more without storing prompts or responses.">
+  <link rel="canonical" href="https://aisessionmonitor.yannik-h-huber.de/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AISessionMonitor">
+  <meta property="og:title" content="AISessionMonitor (AISM) | Privacy-first macOS Monitor for Local AI Coding Sessions">
+  <meta property="og:description" content="Free and open-source (MIT) macOS menu-bar app that tracks parallel local AI coding sessions without storing prompts or responses.">
+  <meta property="og:url" content="https://aisessionmonitor.yannik-h-huber.de/">
+  <meta property="og:image" content="https://aisessionmonitor.yannik-h-huber.de/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AISessionMonitor dark matte preview card for macOS">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AISessionMonitor (AISM) | Privacy-first macOS Monitor for AI Coding Sessions">
+  <meta name="twitter:description" content="Free and open-source (MIT) macOS menu-bar monitor for local AI coding sessions. Zero telemetry, no prompts stored.">
+  <meta name="twitter:image" content="https://aisessionmonitor.yannik-h-huber.de/og-image.png">
+
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2308090B'/%3E%3Crect x='11' y='21' width='42' height='22' rx='6' fill='none' stroke='%23FFFFFF' stroke-width='3'/%3E%3Cline x1='11' y1='28' x2='53' y2='28' stroke='%23FFFFFF' stroke-width='2.5'/%3E%3Ccircle cx='21' cy='35.5' r='3' fill='%23FFFFFF'/%3E%3Ccircle cx='32' cy='35.5' r='3' fill='%23FFFFFF'/%3E%3Ccircle cx='43' cy='35.5' r='3' fill='%23FFFFFF'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": ["SoftwareApplication", "SoftwareSourceCode"],
+    "name": "AISessionMonitor (AISM)",
+    "description": "Privacy-first, MIT-licensed macOS menu-bar monitor for local AI coding sessions across terminals and editors, without storing prompts or responses.",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS 14+",
+    "softwareVersion": "0.1.0",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "license": "https://opensource.org/licenses/MIT",
+    "codeRepository": "https://github.com/41yannik/AISM",
+    "url": "https://aisessionmonitor.yannik-h-huber.de/",
+    "downloadUrl": "https://github.com/41yannik/AISM/releases",
+    "image": "https://aisessionmonitor.yannik-h-huber.de/og-image.png",
+    "author": {
+      "@type": "Person",
+      "name": "Yannik Huber",
+      "url": "https://yannik-h-huber.de/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-lockup" href="./index.html" aria-label="AISessionMonitor home">
+        <svg class="brand-glyph" viewBox="0 0 64 64" width="30" height="30" aria-hidden="true" focusable="false">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#08090B" stroke="#2A2E34" stroke-width="2"/>
+          <rect x="12" y="21" width="40" height="22" rx="5.5" fill="none" stroke="#FFFFFF" stroke-width="2.8"/>
+          <line x1="12" y1="28" x2="52" y2="28" stroke="#FFFFFF" stroke-width="2.2"/>
+          <circle cx="22" cy="35.5" r="3" fill="#FFFFFF"/>
+          <circle cx="32" cy="35.5" r="3" fill="#FFFFFF"/>
+          <circle cx="42" cy="35.5" r="3" fill="#FFFFFF"/>
+        </svg>
+        <span>AI SESSION MONITOR</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary navigation">
+        <a href="#showcase">Snapshots</a>
+        <a href="#download">Download</a>
+        <a href="#clients">AI Clients</a>
+        <a href="#installation">Setup Guide</a>
+        <a href="#release-notes">Release Notes</a>
+        <a href="https://github.com/41yannik/AISM" rel="noopener noreferrer">GitHub</a>
+        <a class="nav-cta" href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">v0.1.0 Releases</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-kicker">
+            <span class="version-dot" aria-hidden="true"></span>
+            <span>v0.1.0 (Build 2) · Free &amp; Open Source (MIT) · Apple Silicon</span>
+          </div>
+          <h1 id="hero-title">Every local AI session. One view.</h1>
+          <p class="hero-lead">
+            AISessionMonitor (AISM) is a free, MIT-licensed macOS menu-bar app for parallel AI coding sessions. See at a glance which session is working, waiting for input, done, or uncertain. Prompts and responses are never stored.
+          </p>
+
+          <div class="cta-group">
+            <a class="btn btn-primary" href="https://github.com/41yannik/AISM" rel="noopener noreferrer">
+              View on GitHub
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">
+              Download v0.1.0 Pre-Release
+            </a>
+            <a class="btn btn-secondary" href="#build-from-source">
+              Build from source
+            </a>
+          </div>
+
+          <ul class="hero-meta" aria-label="Release highlights">
+            <li>MIT License</li>
+            <li>macOS 14+ (Apple Silicon, arm64)</li>
+            <li>Zero telemetry</li>
+            <li>No AISM account</li>
+          </ul>
+        </div>
+
+        <aside class="panel-preview" aria-label="Schematic preview of the AISM status panel">
+          <div class="panel-preview-bar">
+            <span class="panel-preview-title">AISM Panel</span>
+            <span class="panel-hotkey" aria-label="Global shortcut Option Command M">Option + Cmd + M</span>
+          </div>
+
+          <div class="rail-strip" aria-label="Compact status rail with four example sessions">
+            <div class="rail-dots" aria-hidden="true">
+              <span class="rail-dot rail-dot--done" title="Done"></span>
+              <span class="rail-dot rail-dot--waiting" title="Needs Input"></span>
+              <span class="rail-dot rail-dot--working" title="Working"></span>
+              <span class="rail-dot rail-dot--background" title="Background Work"></span>
+            </div>
+            <span class="rail-count">4 active sessions</span>
+          </div>
+
+          <div class="preview-rows">
+            <div class="preview-row">
+              <span class="rail-dot rail-dot--done" aria-hidden="true"></span>
+              <div>
+                <div class="preview-session-name">api-refactor</div>
+                <div class="preview-session-sub">Claude Code · Terminal</div>
+              </div>
+              <span class="preview-state">Done</span>
+            </div>
+
+            <div class="preview-row">
+              <span class="rail-dot rail-dot--waiting" aria-hidden="true"></span>
+              <div>
+                <div class="preview-session-name">schema-migration</div>
+                <div class="preview-session-sub">Codex · VS Code</div>
+              </div>
+              <span class="preview-state">Needs Input</span>
+            </div>
+
+            <div class="preview-row">
+              <span class="rail-dot rail-dot--working" aria-hidden="true"></span>
+              <div>
+                <div class="preview-session-name">test-suite-fix</div>
+                <div class="preview-session-sub">Antigravity · Terminal</div>
+              </div>
+              <span class="preview-state">Working</span>
+            </div>
+          </div>
+
+          <p class="preview-caption">
+            Colors always indicate session state, never the provider. Stale or conflicting signals stay neutral instead of guessing.
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section section--alt" id="showcase" aria-labelledby="showcase-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Visual Snapshots</p>
+          <h2 id="showcase-heading">Dark-chrome interface, built for parallel coding</h2>
+          <p>
+            Every surface in AISessionMonitor keeps chrome monochrome so semantic status colors stand out immediately. Inspect active turns, jump straight to verified windows, and verify local-only boundaries at a glance.
+          </p>
+        </div>
+
+        <div class="showcase-grid">
+          <figure class="snapshot-card">
+            <div class="snapshot-media">
+              <img src="./assets/snapshot-compact-rail.png" width="960" height="600" alt="AISM compact always-on-top menu-bar rail with five status dots and a non-activating hover card showing Needs Input status, client metadata, and usage limits">
+            </div>
+            <figcaption class="snapshot-body">
+              <div class="snapshot-meta">
+                <span class="snapshot-tag">Compact Rail + Hover Card</span>
+                <span class="snapshot-dims">Option + Cmd + M</span>
+              </div>
+              <h3>Always-on-top signal rail with non-activating detail</h3>
+              <p>
+                Hovering any status dot opens a separate borderless detail panel without stealing focus from your editor. It displays the project, exact state duration, host window verification, and freshness-stamped usage limits.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="snapshot-card">
+            <div class="snapshot-media">
+              <img src="./assets/snapshot-session-board.png" width="960" height="600" loading="lazy" alt="AISM expanded 760 by 440 Session Board showing the status count sidebar on the left and a structured session table with Status, Session, Window, Time, and Open jump actions on the right">
+            </div>
+            <figcaption class="snapshot-body">
+              <div class="snapshot-meta">
+                <span class="snapshot-tag">Expanded Session Board</span>
+                <span class="snapshot-dims">760 x 440 fixed overlay</span>
+              </div>
+              <h3>Multi-column overview with safe window jumping</h3>
+              <p>
+                Expand the rail into a structured 760 x 440 board with live status counts, a proportional bucket bar, and per-session Open actions. Ambiguous or unverified windows stay blocked instead of focusing the wrong terminal.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="snapshot-card">
+            <div class="snapshot-media">
+              <img src="./assets/snapshot-privacy-flow.png" width="960" height="600" loading="lazy" alt="Local-only architecture diagram showing Local Hooks, OTLP, and Files flowing through the allowlisted aism-relay filter and a chmod 0600 Unix domain socket into the SessionStore and Menu-Bar Panel, with prompts never stored or sent">
+            </div>
+            <figcaption class="snapshot-body">
+              <div class="snapshot-meta">
+                <span class="snapshot-tag">Local Privacy Architecture</span>
+                <span class="snapshot-dims">Unix socket 0600</span>
+              </div>
+              <h3>Allowlisted relay boundary with zero prompt storage</h3>
+              <p>
+                Hooks, local OTLP, and state files pass through <code class="inline-code">aism-relay</code>, which drops prompts, responses, raw notifications, and full window titles before anything reaches the user-only <code class="inline-code">0600</code> Unix socket and <code class="inline-code">SessionStore</code>.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="snapshot-card">
+            <div class="snapshot-media">
+              <img src="./assets/snapshot-onboarding-settings.png" width="960" height="600" loading="lazy" alt="AISM dark-glass 3-step onboarding window on Step 2 of 3 showing detected local AI tools with version numbers, ready health indicators, automatic ownership-safe hook toggle, and a passing Unix socket relay self-test">
+            </div>
+            <figcaption class="snapshot-body">
+              <div class="snapshot-meta">
+                <span class="snapshot-tag">3-Step Onboarding &amp; Health</span>
+                <span class="snapshot-dims">Ownership-safe setup</span>
+              </div>
+              <h3>Guided first-run setup and live relay self-test</h3>
+              <p>
+                First-run setup detects installed CLI and editor tools locally, writes ownership-safe hook entries without overwriting your own hooks, and validates the local relay chain before touching any live session.
+              </p>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="download" aria-labelledby="download-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Open Source &amp; Pre-Release</p>
+          <h2 id="download-heading">Download v0.1.0 Pre-Release or build from source</h2>
+          <p>
+            AISM is published under the MIT License with zero third-party Swift package dependencies. Grab the ad-hoc signed pre-release from GitHub Releases or build the app bundle locally from source.
+          </p>
+        </div>
+
+        <div class="download-grid">
+          <div class="card">
+            <h3>GitHub Pre-Release &amp; Requirements</h3>
+            <ul class="spec-list">
+              <li>
+                <span class="spec-label">License</span>
+                <span class="spec-value">MIT (Free &amp; Open Source)</span>
+              </li>
+              <li>
+                <span class="spec-label">Version &amp; Build</span>
+                <span class="spec-value">0.1.0 (Build 2, Pre-Release)</span>
+              </li>
+              <li>
+                <span class="spec-label">Architecture</span>
+                <span class="spec-value">Apple Silicon (M1 or newer, arm64)</span>
+              </li>
+              <li>
+                <span class="spec-label">Operating System</span>
+                <span class="spec-value">macOS 14.0+ (deployment target)</span>
+              </li>
+              <li>
+                <span class="spec-label">Automated Suite</span>
+                <span class="spec-value">Verified on macOS 27.0.1</span>
+              </li>
+              <li>
+                <span class="spec-label">Intel Macs (x86_64)</span>
+                <span class="spec-value">Not included in v0.1</span>
+              </li>
+            </ul>
+            <p class="muted-note muted-note--spaced">
+              Download pre-release archives and SHA-256 checksums on <a href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">GitHub Releases</a> (7.48 MiB). Verify the archive before installing:
+            </p>
+            <div class="checksum-box">
+              <span class="checksum-label">AISessionMonitor-0.1.0.dmg (Build 2, arm64) SHA-256</span>
+              <code class="checksum-hash">acb1505a08c74a5532c75b9bf570490f5ba6136f211102ca525ff9022a629cde</code>
+            </div>
+            <div class="code-block" role="region" aria-label="Verify SHA-256 checksum"><code>shasum -a 256 -c AISessionMonitor-0.1.0.dmg.sha256</code></div>
+            <p class="spec-label spec-label--tight spec-label--spaced">macOS 15+ Gatekeeper (downloaded pre-release DMG)</p>
+            <p class="muted-note">
+              Because v0.1.0 pre-release DMGs are ad-hoc signed, macOS Gatekeeper blocks the first launch by default. After the first blocked launch attempt, allow the app in <code class="inline-code">System Settings -&gt; Privacy &amp; Security -&gt; Open Anyway</code>, or clear the quarantine attribute recursively in Terminal:
+            </p>
+            <div class="code-block" role="region" aria-label="Clear macOS quarantine attribute"><code>xattr -dr com.apple.quarantine /Applications/AISessionMonitor.app</code></div>
+          </div>
+
+          <div class="card" id="build-from-source">
+            <h3>Build from source</h3>
+            <p>
+              Clone the MIT repository and package an ad-hoc signed macOS app bundle locally using a full Xcode installation and Swift (required for packaging and XCTest). No external packages are fetched. Local builds have no quarantine attribute.
+            </p>
+            <div class="code-block" role="region" aria-label="Build from source commands"><code>git clone https://github.com/41yannik/AISM.git
+cd AISM
+./scripts/package-app.sh --adhoc</code></div>
+          </div>
+        </div>
+
+        <div class="notice-box" role="note">
+          <strong>Ad-hoc signing &amp; Accessibility note:</strong> v0.1.0 pre-release builds are ad-hoc signed and are not notarized by Apple. On macOS 15+, after the first blocked launch attempt of a downloaded DMG, use <code class="inline-code">System Settings -&gt; Privacy &amp; Security -&gt; Open Anyway</code> or <code class="inline-code">xattr -dr com.apple.quarantine /Applications/AISessionMonitor.app</code>. Because ad-hoc code signatures change per build, macOS may ask you to re-grant Accessibility permission for verified window-jumping after updating.
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--alt" aria-labelledby="signals-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Correctness before coverage</p>
+          <h2 id="signals-heading">Clear status semantics instead of guessed live states</h2>
+          <p>
+            Every status dot in the panel carries one fixed meaning. When fresh, unambiguous evidence is missing, AISM stays neutral instead of fabricating a live state.
+          </p>
+        </div>
+
+        <div class="status-legend">
+          <div class="status-item">
+            <div class="status-item-head">
+              <span class="rail-dot rail-dot--done" aria-hidden="true"></span>
+              <span>Done</span>
+            </div>
+            <p>The turn finished and the result is ready for review.</p>
+          </div>
+
+          <div class="status-item">
+            <div class="status-item-head">
+              <span class="rail-dot rail-dot--waiting" aria-hidden="true"></span>
+              <span>Needs Input</span>
+            </div>
+            <p>A question, approval prompt, or decision blocks the session.</p>
+          </div>
+
+          <div class="status-item">
+            <div class="status-item-head">
+              <span class="rail-dot rail-dot--working" aria-hidden="true"></span>
+              <span>Working</span>
+            </div>
+            <p>The agent is actively running a step or command.</p>
+          </div>
+
+          <div class="status-item">
+            <div class="status-item-head">
+              <span class="rail-dot rail-dot--background" aria-hidden="true"></span>
+              <span>Background Work</span>
+            </div>
+            <p>The main turn completed while a verified child process keeps running.</p>
+          </div>
+
+          <div class="status-item">
+            <div class="status-item-head">
+              <span class="rail-dot rail-dot--inactive" aria-hidden="true"></span>
+              <span>Inactive</span>
+            </div>
+            <p>Done and untouched for at least 15 minutes; hidden after 60 minutes.</p>
+          </div>
+
+          <div class="status-item">
+            <div class="status-item-head">
+              <span class="rail-dot rail-dot--unknown" aria-hidden="true"></span>
+              <span>Uncertain / Unknown</span>
+            </div>
+            <p>Stale or conflicting evidence stays neutral rather than guessing.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="clients" aria-labelledby="clients-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Supported AI Clients</p>
+          <h2 id="clients-heading">Honest coverage matrix for v0.1.0 Pre-Release</h2>
+          <p>
+            Automatic setup writes ownership-safe entries into each tool's local configuration while preserving your existing hooks. Only the first three clients have been verified with real live signals so far.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">AI Client</th>
+                <th scope="col">Maturity</th>
+                <th scope="col">Integration</th>
+                <th scope="col">Verified Status (v0.1.0)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="provider-name">Claude Code</td>
+                <td><span class="badge badge--live">Live-verified</span></td>
+                <td>Automatic hooks &amp; status line</td>
+                <td>Hook signals and subscription limits observed live; full acceptance matrix still open.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Codex</td>
+                <td><span class="badge badge--live">Live-verified</span></td>
+                <td>Automatic hooks &amp; local OTel</td>
+                <td>Hook signals, rollout limits, and headless runs observed live; full interactive matrix open.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Antigravity</td>
+                <td><span class="badge badge--live">Live-verified</span></td>
+                <td>Automatic hooks &amp; status line</td>
+                <td>Hook signals and CLI limits observed live; full lifecycle sign-off open.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Grok</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks &amp; local files</td>
+                <td>Local session files observed live; natural hook delivery in client still unconfirmed.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">OpenCode</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic plugin &amp; SQLite source</td>
+                <td>Focused evidence present; not live-verified across every state transition.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Qwen Code</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks &amp; local source</td>
+                <td>Focused run passed; full live matrix pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Kimi Code</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks &amp; local source</td>
+                <td>Structural path evidence present; real client verification pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">MiMo Code</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic plugin &amp; SQLite source</td>
+                <td>Automatic setup implemented; real turn verification pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Muse Code</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks (when <code class="inline-code">muse</code> is installed)</td>
+                <td>Adapter and installer implemented; real turn verification pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Cursor</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks (when <code class="inline-code">~/.cursor</code> exists)</td>
+                <td>Setup implemented; approval waits and cloud agents not covered, live sign-off pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Gemini CLI</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks</td>
+                <td>Hook adapter implemented; not yet verified against a live client.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Cline</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks (<code class="inline-code">~/.cline/hooks/</code>)</td>
+                <td>Adapter and installer implemented; live verification pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Factory Droid</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks (<code class="inline-code">~/.factory/settings.json</code>)</td>
+                <td>Adapter and installer implemented; live verification pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Mistral Vibe</td>
+                <td><span class="badge badge--beta">Beta / experimental</span></td>
+                <td>Automatic hooks (<code class="inline-code">~/.vibe/config.toml</code>)</td>
+                <td>Adapter and installer implemented; live verification pending.</td>
+              </tr>
+              <tr>
+                <td class="provider-name">Kilo Code &amp; Llama</td>
+                <td><span class="badge badge--beta">Manual adapter</span></td>
+                <td>Manual via <code class="inline-code">aism relay</code> / <code class="inline-code">aism emit</code></td>
+                <td>No automatic installer and no live verification.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="muted-note muted-note--spaced muted-note--lg">
+          Optional quota &amp; spend lookups: OpenRouter, DeepSeek, Moonshot (Kimi), OpenCode Go, Anthropic, OpenAI, xAI, and Cursor Team Spend are supported over documented vendor endpoints, strictly opt-in and only with your own API or Admin key stored in the macOS Keychain.
+        </p>
+      </div>
+    </section>
+
+    <section class="section section--alt" id="installation" aria-labelledby="install-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Step-by-Step Setup &amp; Usage Guide</p>
+          <h2 id="install-heading">From download to verified monitoring in six steps</h2>
+          <p>
+            AISM installs no background daemon outside the app bundle and removes all of its own hook entries plus local session state on request. In-app Settings panes are organized into <strong>General (Allgemein)</strong>, <strong>Providers (Anbieter)</strong>, <strong>Permissions (Berechtigungen)</strong>, <strong>Privacy (Datenschutz)</strong>, and <strong>About AISM (Über AISM)</strong>.
+          </p>
+        </div>
+
+        <div class="guide-grid">
+          <article class="guide-step">
+            <div class="guide-step-head">
+              <span class="step-num">01</span>
+              <h3>Download DMG or build from source</h3>
+            </div>
+            <p>
+              <strong>Pre-Release DMG:</strong> Download <code class="inline-code">AISessionMonitor-0.1.0.dmg</code> (7.48 MiB, Apple Silicon <code class="inline-code">arm64</code>) and <code class="inline-code">AISessionMonitor-0.1.0.dmg.sha256</code> from <a href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">GitHub Releases</a>.
+            </p>
+            <p>
+              <strong>Or build locally:</strong> With a full Xcode installation (required for packaging and XCTest) and zero third-party packages:
+            </p>
+            <div class="code-block" role="region" aria-label="Clone and build AISM from source"><code>git clone https://github.com/41yannik/AISM.git
+cd AISM
+./scripts/package-app.sh --adhoc</code></div>
+          </article>
+
+          <article class="guide-step">
+            <div class="guide-step-head">
+              <span class="step-num">02</span>
+              <h3>Verify SHA-256 and move to Applications</h3>
+            </div>
+            <p>
+              Before opening a downloaded DMG, verify that the SHA-256 hash matches the signed v0.1.0 (Build 2) manifest:
+            </p>
+            <div class="checksum-box">
+              <span class="checksum-label">Expected SHA-256 (v0.1.0 Build 2, arm64)</span>
+              <code class="checksum-hash">acb1505a08c74a5532c75b9bf570490f5ba6136f211102ca525ff9022a629cde</code>
+            </div>
+            <div class="code-block" role="region" aria-label="Verify DMG checksum command"><code>shasum -a 256 -c AISessionMonitor-0.1.0.dmg.sha256</code></div>
+            <p>
+              Open the verified DMG and copy <code class="inline-code">AISessionMonitor.app</code> into <code class="inline-code">/Applications</code>.
+            </p>
+          </article>
+
+          <article class="guide-step">
+            <div class="guide-step-head">
+              <span class="step-num">03</span>
+              <h3>Clear Gatekeeper (macOS 14 vs macOS 15+)</h3>
+            </div>
+            <p>
+              Local source builds have no quarantine attribute. Downloaded ad-hoc pre-release DMGs require one-time Gatekeeper approval:
+            </p>
+            <div class="os-compare">
+              <div class="os-note">
+                <strong>macOS 14 (Sonoma):</strong> Right-click <code class="inline-code">AISessionMonitor.app</code> in <code class="inline-code">/Applications</code>, choose <strong>Open</strong>, and confirm <strong>Open</strong> in the prompt.
+              </div>
+              <div class="os-note">
+                <strong>macOS 15+ (Sequoia and newer):</strong> Attempt to open the app once, then approve it under <code class="inline-code">System Settings -&gt; Privacy &amp; Security -&gt; Open Anyway</code>, or clear quarantine recursively in Terminal:
+              </div>
+            </div>
+            <div class="code-block" role="region" aria-label="Remove quarantine recursively on macOS 15 plus"><code>xattr -dr com.apple.quarantine /Applications/AISessionMonitor.app</code></div>
+          </article>
+
+          <article class="guide-step">
+            <div class="guide-step-head">
+              <span class="step-num">04</span>
+              <h3>Complete 3-step onboarding &amp; hook setup</h3>
+            </div>
+            <p>
+              Launch <code class="inline-code">AISessionMonitor.app</code>. The neutral monitor glyph appears in the menu bar and opens the dark-glass 3-step onboarding assistant:
+            </p>
+            <ol class="step-list">
+              <li><strong>Welcome:</strong> Review local-only privacy guarantees and semantic status colors.</li>
+              <li><strong>Your Tools:</strong> Review detected AI clients and enable ownership-safe hook installation (preserves all of your existing hooks).</li>
+              <li><strong>Permissions &amp; Self-Test:</strong> Confirm the automatic Unix socket (<code class="inline-code">chmod 0600</code>) relay self-test without touching any live session.</li>
+            </ol>
+          </article>
+
+          <article class="guide-step">
+            <div class="guide-step-head">
+              <span class="step-num">05</span>
+              <h3>Optional Accessibility for window jumping</h3>
+            </div>
+            <p>
+              Status monitoring works completely without Accessibility permission. To jump directly into the verified Terminal, VS Code, Cursor, Ghostty, or iTerm2 window when clicking a session dot or board row, grant macOS Accessibility under <strong>Settings &gt; Permissions (Berechtigungen)</strong>.
+            </p>
+            <p>
+              AISM never activates an ambiguous window match. Because ad-hoc code signatures change on every build, macOS may ask you to re-grant Accessibility after upgrading to a newer pre-release.
+            </p>
+          </article>
+
+          <article class="guide-step">
+            <div class="guide-step-head">
+              <span class="step-num">06</span>
+              <h3>Daily usage &amp; optional quota limits</h3>
+            </div>
+            <p>
+              Press <code class="inline-code">Option + Cmd + M</code> from any Space to toggle the floating matte rail. Hover any dot for the non-activating detail and usage card, click to jump to the verified window, Option-click to mark seen, or expand into the <code class="inline-code">760 x 440</code> Session Board.
+            </p>
+            <p>
+              For optional quota and spend tracking, add your own API or Admin key under <strong>Settings &gt; Providers (Anbieter)</strong> (stored in the macOS Keychain, queried only while usage views are open). Run manual Ed25519-verified update checks under <strong>Settings &gt; About AISM (Über AISM)</strong>.
+            </p>
+          </article>
+        </div>
+
+        <div class="card">
+          <h3>Clean uninstall (zero leftovers)</h3>
+          <ol class="step-list">
+            <li>
+              <strong>Remove tool integrations:</strong> Open <strong>Settings &gt; Privacy (Datenschutz)</strong> and run <em>Remove from all AI tools (Aus allen KI-Tools entfernen)</em>. AISM deletes only its own hook entries and leaves your other hooks intact.
+            </li>
+            <li>
+              <strong>Delete local data:</strong> In <strong>Settings &gt; Privacy (Datenschutz)</strong>, run <em>Delete session data (Sessiondaten löschen)</em> to clear local state. Optionally remove stored API keys under <strong>Settings &gt; Providers (Anbieter)</strong> (macOS Keychain), <code class="inline-code">~/Library/Application Support/AISessionMonitor/</code>, and <code class="inline-code">~/.config/ai-session-monitor/quota/claude-code.json</code>.
+            </li>
+            <li>
+              <strong>Disable launch at login:</strong> Turn off launch at login under <strong>Settings &gt; General (Allgemein)</strong> if enabled.
+            </li>
+            <li>
+              <strong>Remove the app:</strong> Quit AISessionMonitor from the menu bar and move <code class="inline-code">AISessionMonitor.app</code> from <code class="inline-code">/Applications</code> to the Trash.
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="release-notes" aria-labelledby="notes-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Release Notes v0.1.0 (Build 2)</p>
+          <h2 id="notes-heading">What is included and known limits</h2>
+          <p>
+            Transparent overview of v0.1.0 (Build 2) Pre-Release capabilities and boundaries.
+          </p>
+        </div>
+
+        <div class="notes-grid">
+          <div class="card">
+            <h3>Included in v0.1.0</h3>
+            <ul class="clean-list">
+              <li>Neutral macOS menu-bar glyph and floating matte status panel with a compact rail and expandable Session Board (760 x 440).</li>
+              <li>Global hotkey <code class="inline-code">Option + Cmd + M</code> to toggle the panel across all Spaces.</li>
+              <li>Deterministic status fusion over a local Unix socket (<code class="inline-code">aism-relay</code>), local OTLP receiver, and structural local sources.</li>
+              <li>Usage limits in hover cards and the accounts overview with explicit freshness timestamps and no fabricated live values.</li>
+              <li>Ownership-safe setup for 14 AI clients plus optional verified window jumping that never blindly activates an ambiguous window.</li>
+              <li>100% local session processing with zero telemetry, zero accounts, and optional manual Ed25519-verified update checks under <strong>Settings &gt; About AISM (Über AISM)</strong>.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Known limits in v0.1.0</h3>
+            <ul class="clean-list">
+              <li>Apple Silicon (<code class="inline-code">arm64</code>) only; no Intel (<code class="inline-code">x86_64</code>) pre-release binary.</li>
+              <li>Monitor only, not a session launcher: AISM tracks sessions and jumps to the matching window, without starting sessions or injecting prompts.</li>
+              <li>Full live verification across all 14 clients, editor/terminal hosts, and macOS 14.x devices is still in progress.</li>
+              <li>Pre-release builds are ad-hoc signed, so macOS requires manual Gatekeeper approval on first launch and may require re-granting Accessibility after updates.</li>
+              <li>In-app Settings labels currently appear in German (<code class="inline-code">Allgemein</code>, <code class="inline-code">Anbieter</code>, <code class="inline-code">Berechtigungen</code>, <code class="inline-code">Datenschutz</code>, <code class="inline-code">Über AISM</code>).</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="notice-box" role="note">
+          <strong>Issues &amp; Contributions:</strong> Report bugs, request adapters, or open pull requests on <a href="https://github.com/41yannik/AISM/issues" rel="noopener noreferrer">GitHub Issues</a>, or email <a href="mailto:yannik_huber@gmx.de?subject=AISM%20Feedback">yannik_huber@gmx.de</a>.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div>
+          <strong>AISessionMonitor</strong> · MIT License · v0.1.0 Pre-Release · Yannik Huber
+        </div>
+        <nav aria-label="Legal and project links">
+          <ul class="footer-links">
+            <li><a href="https://github.com/41yannik/AISM" rel="noopener noreferrer">GitHub</a></li>
+            <li><a href="https://github.com/41yannik/AISM/releases" rel="noopener noreferrer">Releases</a></li>
+            <li><a href="https://yannik-h-huber.de/impressum/" rel="noopener noreferrer">Imprint / Impressum</a></li>
+            <li><a href="./datenschutz.html">Privacy / Datenschutz</a></li>
+          </ul>
+        </nav>
+      </div>
+      <p class="footer-trademark">
+        Apple, macOS, and Apple Silicon are trademarks of Apple Inc. All mentioned AI client and provider names (including Claude, Codex, Antigravity, Cursor, Grok, OpenCode, Qwen, Kimi, DeepSeek, and OpenRouter) are used solely for descriptive compatibility and are not affiliated with AISessionMonitor.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

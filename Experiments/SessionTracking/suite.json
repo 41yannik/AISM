@@ -1,0 +1,3960 @@
+{
+  "schemaVersion": 1,
+  "name": "AISM cross-provider session tracking contract and chaos suite",
+  "sampleInterval": 0.1,
+  "qualityGate": 0.8,
+  "variants": [
+    {
+      "id": "current-aism",
+      "displayName": "A – AISM heute",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "hook",
+        "localArtifact"
+      ],
+      "description": "Kontrollvariante: reale DomainCore-Reducer-/Projector-Semantik mit Hooks als exakter Primärquelle und den heute implementierten lokalen Claude-, Codex- und Kimi-Adaptern."
+    },
+    {
+      "id": "hooks-only",
+      "displayName": "Hooks only",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "hook"
+      ],
+      "description": "Exakte Push-Ereignisse ohne Recovery-Layer."
+    },
+    {
+      "id": "artifacts-only",
+      "displayName": "Lokale Artefakte only",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "localArtifact"
+      ],
+      "description": "Dateiwatcher-/Transkriptansatz ohne Lifecycle-Hooks."
+    },
+    {
+      "id": "event-first",
+      "displayName": "B – Runtime Event-first Hybrid",
+      "engine": "weightedFusion",
+      "role": "productionCandidate",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "openTelemetry",
+        "localArtifact"
+      ],
+      "description": "Provider-native Runtime-Events zuerst, Hooks und OTLP als strukturierte Signale, lokale Artefakte für Recovery."
+    },
+    {
+      "id": "event-first-no-runtime",
+      "displayName": "Event-first ohne Runtime",
+      "engine": "weightedFusion",
+      "role": "productionCandidate",
+      "sources": [
+        "openTelemetry",
+        "hook",
+        "localArtifact"
+      ],
+      "description": "Ablation der Runtime-API: OTLP, Hooks und Dateirecovery laufen durch dieselbe produktive FusionEngine."
+    },
+    {
+      "id": "event-first-no-otel",
+      "displayName": "Event-first ohne OTel",
+      "engine": "weightedFusion",
+      "role": "productionCandidate",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "localArtifact"
+      ],
+      "description": "Ablation des OTLP-Kanals bei unveränderter produktiver FusionEngine."
+    },
+    {
+      "id": "event-first-no-artifacts",
+      "displayName": "Event-first ohne Artefakte",
+      "engine": "weightedFusion",
+      "role": "productionCandidate",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "openTelemetry"
+      ],
+      "description": "Ablation der lokalen Recovery-Artefakte bei unveränderter produktiver FusionEngine."
+    },
+    {
+      "id": "mcp-fallback",
+      "displayName": "Hooks + MCP-Heartbeat",
+      "engine": "weightedFusion",
+      "role": "productionCandidate",
+      "sources": [
+        "hook",
+        "localArtifact",
+        "mcpHeartbeat"
+      ],
+      "description": "Aktuelle Richtung plus universelles MCP-Heartbeat als bewusst heuristischer Fallback."
+    },
+    {
+      "id": "local-proxy",
+      "displayName": "Lokaler Provider-Proxy",
+      "engine": "weightedFusion",
+      "role": "researchOnly",
+      "sources": [
+        "localProxy",
+        "localArtifact"
+      ],
+      "description": "Reichhaltige Stream-/Header-Beobachtung über einen lokalen Proxy; technisch stark, aber mit hohem Betriebs-, Datenschutz- und ToS-Risiko."
+    },
+    {
+      "id": "acp-bridge",
+      "displayName": "ACP-Bridge",
+      "engine": "weightedFusion",
+      "role": "researchOnly",
+      "sources": [
+        "acpBridge",
+        "localArtifact"
+      ],
+      "description": "Exakte ACP-Session-Updates, sofern AISM den Agent als Client/Bridge startet; verändert das Nutzungsmodell."
+    },
+    {
+      "id": "full-hybrid",
+      "displayName": "Full Hybrid + MCP",
+      "engine": "weightedFusion",
+      "role": "negativeControl",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "openTelemetry",
+        "localArtifact",
+        "mcpHeartbeat"
+      ],
+      "description": "Event-first-Hybrid mit zusätzlichem MCP-Heartbeat; dient zur Prüfung, ob mehr Sensoren den Mehraufwand rechtfertigen."
+    },
+    {
+      "id": "usage-only",
+      "displayName": "Usage-/Account-API only",
+      "engine": "weightedFusion",
+      "role": "negativeControl",
+      "sources": [
+        "accountUsage"
+      ],
+      "description": "Negativkontrolle: langsame Kosten-/Quota-Aggregate werden bewusst als alleinige Liveness-Quelle getestet."
+    },
+    {
+      "id": "prod-event-first",
+      "displayName": "Produktionspfad: Runtime Event-first Hybrid",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "openTelemetry",
+        "localArtifact"
+      ],
+      "description": "Derselbe Sensorumfang wie event-first, aber durch den ausgelieferten DomainCore-Reducer und -Projector."
+    },
+    {
+      "id": "prod-event-first-no-artifacts",
+      "displayName": "Produktionspfad: Event-first ohne Artefakte",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "openTelemetry"
+      ],
+      "description": "Produktions-Zwilling der Artefakt-Ablation; prüft, ob der Lab-Sieger den echten Codepfad überlebt."
+    },
+    {
+      "id": "prod-event-first-no-runtime",
+      "displayName": "Produktionspfad: Event-first ohne Runtime",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "openTelemetry",
+        "hook",
+        "localArtifact"
+      ],
+      "description": "Produktions-Zwilling der Runtime-Ablation."
+    },
+    {
+      "id": "prod-event-first-no-otel",
+      "displayName": "Produktionspfad: Event-first ohne OTel",
+      "engine": "productionAISM",
+      "role": "productionCandidate",
+      "sources": [
+        "runtimeAPI",
+        "hook",
+        "localArtifact"
+      ],
+      "description": "Produktions-Zwilling der OTel-Ablation."
+    },
+    {
+      "id": "engine-control-weighted-current",
+      "displayName": "Engine-Kontrolle: current-aism-Sensoren in der FusionEngine",
+      "engine": "weightedFusion",
+      "role": "researchOnly",
+      "sources": [
+        "hook",
+        "localArtifact"
+      ],
+      "description": "Identischer Sensorumfang wie current-aism. Die Differenz zu current-aism ist der reine Engine-Effekt, ohne Sensorzuwachs."
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "claude-healthy",
+      "title": "Claude: vollständiger Lifecycle",
+      "provider": "claude-code",
+      "duration": 80,
+      "tags": [
+        "happy-path",
+        "permission",
+        "close"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 20,
+          "state": "needsPermission"
+        },
+        {
+          "at": 28,
+          "state": "working"
+        },
+        {
+          "at": 55,
+          "state": "finished"
+        },
+        {
+          "at": 70,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "ch-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 260
+        },
+        {
+          "id": "ch-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "ch-h-2",
+          "source": "hook",
+          "observedAt": 20,
+          "deliveredAt": 20.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 300
+        },
+        {
+          "id": "ch-h-3",
+          "source": "hook",
+          "observedAt": 28,
+          "deliveredAt": 28.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "ch-h-4",
+          "source": "hook",
+          "observedAt": 55,
+          "deliveredAt": 55.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "ch-h-5",
+          "source": "hook",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "ch-f-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "ch-f-1",
+          "source": "localArtifact",
+          "observedAt": 7,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "ch-f-2",
+          "source": "localArtifact",
+          "observedAt": 35,
+          "deliveredAt": 36,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "ch-f-3",
+          "source": "localArtifact",
+          "observedAt": 57,
+          "deliveredAt": 58,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "ch-o-0",
+          "source": "openTelemetry",
+          "observedAt": 6,
+          "deliveredAt": 9,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ch-o-1",
+          "source": "openTelemetry",
+          "observedAt": 20,
+          "deliveredAt": 23,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "ch-o-2",
+          "source": "openTelemetry",
+          "observedAt": 28,
+          "deliveredAt": 31,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ch-o-3",
+          "source": "openTelemetry",
+          "observedAt": 55,
+          "deliveredAt": 58,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ch-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 10,
+          "deliveredAt": 10.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "ch-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 35,
+          "deliveredAt": 35.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "ch-p-0",
+          "source": "localProxy",
+          "observedAt": 5,
+          "deliveredAt": 5.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ch-p-1",
+          "source": "localProxy",
+          "observedAt": 20,
+          "deliveredAt": 20.05,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ch-p-2",
+          "source": "localProxy",
+          "observedAt": 28,
+          "deliveredAt": 28.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ch-p-3",
+          "source": "localProxy",
+          "observedAt": 55,
+          "deliveredAt": 55.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ch-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ch-a-1",
+          "source": "acpBridge",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ch-a-2",
+          "source": "acpBridge",
+          "observedAt": 20,
+          "deliveredAt": 20.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ch-a-3",
+          "source": "acpBridge",
+          "observedAt": 28,
+          "deliveredAt": 28.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ch-a-4",
+          "source": "acpBridge",
+          "observedAt": 55,
+          "deliveredAt": 55.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ch-a-5",
+          "source": "acpBridge",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "ch-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "ch-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "codex-native-hook-lifecycle",
+      "title": "Codex: nativer Hook-Lifecycle",
+      "provider": "codex",
+      "duration": 82,
+      "tags": [
+        "native-hooks",
+        "permission",
+        "session-end"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 4,
+          "state": "working"
+        },
+        {
+          "at": 18,
+          "state": "needsPermission"
+        },
+        {
+          "at": 26,
+          "state": "working"
+        },
+        {
+          "at": 60,
+          "state": "finished"
+        },
+        {
+          "at": 75,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "co-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "co-h-1",
+          "source": "hook",
+          "observedAt": 4,
+          "deliveredAt": 4.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 270
+        },
+        {
+          "id": "co-h-2",
+          "source": "hook",
+          "observedAt": 18,
+          "deliveredAt": 18.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "co-h-3",
+          "source": "hook",
+          "observedAt": 26,
+          "deliveredAt": 26.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 270
+        },
+        {
+          "id": "co-h-4",
+          "source": "hook",
+          "observedAt": 60,
+          "deliveredAt": 60.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 270
+        },
+        {
+          "id": "co-h-5",
+          "source": "hook",
+          "observedAt": 75,
+          "deliveredAt": 75.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "co-f-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "co-f-1",
+          "source": "localArtifact",
+          "observedAt": 6,
+          "deliveredAt": 7,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "co-f-2",
+          "source": "localArtifact",
+          "observedAt": 32,
+          "deliveredAt": 33,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "co-f-3",
+          "source": "localArtifact",
+          "observedAt": 62,
+          "deliveredAt": 63,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "co-r-0",
+          "source": "runtimeAPI",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "co-r-1",
+          "source": "runtimeAPI",
+          "observedAt": 4,
+          "deliveredAt": 4.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "co-r-2",
+          "source": "runtimeAPI",
+          "observedAt": 18,
+          "deliveredAt": 18.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "co-r-3",
+          "source": "runtimeAPI",
+          "observedAt": 26,
+          "deliveredAt": 26.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "co-r-4",
+          "source": "runtimeAPI",
+          "observedAt": 60,
+          "deliveredAt": 60.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 460
+        },
+        {
+          "id": "co-r-5",
+          "source": "runtimeAPI",
+          "observedAt": 75,
+          "deliveredAt": 75.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 430
+        },
+        {
+          "id": "co-o-0",
+          "source": "openTelemetry",
+          "observedAt": 5,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "co-o-1",
+          "source": "openTelemetry",
+          "observedAt": 18,
+          "deliveredAt": 22,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "co-o-2",
+          "source": "openTelemetry",
+          "observedAt": 27,
+          "deliveredAt": 30,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "co-o-3",
+          "source": "openTelemetry",
+          "observedAt": 60,
+          "deliveredAt": 64,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "co-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 10,
+          "deliveredAt": 10.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "co-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 35,
+          "deliveredAt": 35.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "co-m-2",
+          "source": "mcpHeartbeat",
+          "observedAt": 52,
+          "deliveredAt": 52.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "co-p-0",
+          "source": "localProxy",
+          "observedAt": 4,
+          "deliveredAt": 4.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1900
+        },
+        {
+          "id": "co-p-1",
+          "source": "localProxy",
+          "observedAt": 18,
+          "deliveredAt": 18.05,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1900
+        },
+        {
+          "id": "co-p-2",
+          "source": "localProxy",
+          "observedAt": 26,
+          "deliveredAt": 26.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1900
+        },
+        {
+          "id": "co-p-3",
+          "source": "localProxy",
+          "observedAt": 60,
+          "deliveredAt": 60.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1900
+        },
+        {
+          "id": "co-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "co-a-1",
+          "source": "acpBridge",
+          "observedAt": 4,
+          "deliveredAt": 4.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "co-a-2",
+          "source": "acpBridge",
+          "observedAt": 18,
+          "deliveredAt": 18.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 540
+        },
+        {
+          "id": "co-a-3",
+          "source": "acpBridge",
+          "observedAt": 26,
+          "deliveredAt": 26.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "co-a-4",
+          "source": "acpBridge",
+          "observedAt": 60,
+          "deliveredAt": 60.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "co-a-5",
+          "source": "acpBridge",
+          "observedAt": 75,
+          "deliveredAt": 75.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "co-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2100
+        },
+        {
+          "id": "co-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2100
+        }
+      ]
+    },
+    {
+      "id": "gemini-hook-regression",
+      "title": "Gemini: Session-Hook-Regression",
+      "provider": "gemini-cli",
+      "duration": 92,
+      "tags": [
+        "hook-regression",
+        "otel",
+        "unverified-files"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 8,
+          "state": "working"
+        },
+        {
+          "at": 35,
+          "state": "needsInput"
+        },
+        {
+          "at": 45,
+          "state": "working"
+        },
+        {
+          "at": 70,
+          "state": "finished"
+        },
+        {
+          "at": 85,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "ge-h-1",
+          "source": "hook",
+          "observedAt": 8,
+          "deliveredAt": 8.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "ge-h-2",
+          "source": "hook",
+          "observedAt": 35,
+          "deliveredAt": 35.1,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 300
+        },
+        {
+          "id": "ge-h-3",
+          "source": "hook",
+          "observedAt": 45,
+          "deliveredAt": 45.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "ge-h-4",
+          "source": "hook",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "ge-f-0",
+          "source": "localArtifact",
+          "observedAt": 2,
+          "deliveredAt": 3,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1400
+        },
+        {
+          "id": "ge-f-1",
+          "source": "localArtifact",
+          "observedAt": 11,
+          "deliveredAt": 12,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4200
+        },
+        {
+          "id": "ge-f-2",
+          "source": "localArtifact",
+          "observedAt": 48,
+          "deliveredAt": 49,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "ge-f-3",
+          "source": "localArtifact",
+          "observedAt": 72,
+          "deliveredAt": 73,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4200
+        },
+        {
+          "id": "ge-o-0",
+          "source": "openTelemetry",
+          "observedAt": 0,
+          "deliveredAt": 4,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ge-o-1",
+          "source": "openTelemetry",
+          "observedAt": 8,
+          "deliveredAt": 12,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "ge-o-2",
+          "source": "openTelemetry",
+          "observedAt": 35,
+          "deliveredAt": 39,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 980
+        },
+        {
+          "id": "ge-o-3",
+          "source": "openTelemetry",
+          "observedAt": 45,
+          "deliveredAt": 49,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "ge-o-4",
+          "source": "openTelemetry",
+          "observedAt": 70,
+          "deliveredAt": 74,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "ge-o-5",
+          "source": "openTelemetry",
+          "observedAt": 85,
+          "deliveredAt": 89,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ge-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 15,
+          "deliveredAt": 15.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "ge-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 52,
+          "deliveredAt": 52.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "ge-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ge-a-1",
+          "source": "acpBridge",
+          "observedAt": 8,
+          "deliveredAt": 8.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ge-a-2",
+          "source": "acpBridge",
+          "observedAt": 35,
+          "deliveredAt": 35.1,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 540
+        },
+        {
+          "id": "ge-a-3",
+          "source": "acpBridge",
+          "observedAt": 45,
+          "deliveredAt": 45.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ge-a-4",
+          "source": "acpBridge",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ge-a-5",
+          "source": "acpBridge",
+          "observedAt": 85,
+          "deliveredAt": 85.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ge-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2200
+        },
+        {
+          "id": "ge-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2200
+        }
+      ]
+    },
+    {
+      "id": "kimi-beta-hooks",
+      "title": "Kimi: Beta-Hooks und lokaler Server",
+      "provider": "kimi-code",
+      "duration": 76,
+      "tags": [
+        "beta-hooks",
+        "runtime-api",
+        "permission"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 6,
+          "state": "working"
+        },
+        {
+          "at": 22,
+          "state": "needsPermission"
+        },
+        {
+          "at": 30,
+          "state": "working"
+        },
+        {
+          "at": 58,
+          "state": "finished"
+        },
+        {
+          "at": 70,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "ki-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "ki-h-1",
+          "source": "hook",
+          "observedAt": 6,
+          "deliveredAt": 6.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "ki-h-2",
+          "source": "hook",
+          "observedAt": 22,
+          "deliveredAt": 22.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 300
+        },
+        {
+          "id": "ki-h-3",
+          "source": "hook",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "ki-h-4",
+          "source": "hook",
+          "observedAt": 58,
+          "deliveredAt": 58.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "ki-h-5",
+          "source": "hook",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "ki-f-0",
+          "source": "localArtifact",
+          "observedAt": 2,
+          "deliveredAt": 3,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1200
+        },
+        {
+          "id": "ki-f-1",
+          "source": "localArtifact",
+          "observedAt": 9,
+          "deliveredAt": 10,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4200
+        },
+        {
+          "id": "ki-f-2",
+          "source": "localArtifact",
+          "observedAt": 60,
+          "deliveredAt": 61,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4200
+        },
+        {
+          "id": "ki-r-0",
+          "source": "runtimeAPI",
+          "observedAt": 0,
+          "deliveredAt": 0.2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ki-r-1",
+          "source": "runtimeAPI",
+          "observedAt": 6,
+          "deliveredAt": 6.2,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ki-r-2",
+          "source": "runtimeAPI",
+          "observedAt": 22,
+          "deliveredAt": 22.2,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ki-r-3",
+          "source": "runtimeAPI",
+          "observedAt": 30,
+          "deliveredAt": 30.2,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ki-r-4",
+          "source": "runtimeAPI",
+          "observedAt": 58,
+          "deliveredAt": 58.2,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ki-r-5",
+          "source": "runtimeAPI",
+          "observedAt": 70,
+          "deliveredAt": 70.2,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "ki-o-0",
+          "source": "openTelemetry",
+          "observedAt": 7,
+          "deliveredAt": 10,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ki-o-1",
+          "source": "openTelemetry",
+          "observedAt": 23,
+          "deliveredAt": 26,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "ki-o-2",
+          "source": "openTelemetry",
+          "observedAt": 31,
+          "deliveredAt": 34,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ki-o-3",
+          "source": "openTelemetry",
+          "observedAt": 59,
+          "deliveredAt": 62,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ki-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 12,
+          "deliveredAt": 12.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "ki-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 38,
+          "deliveredAt": 38.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "ki-p-0",
+          "source": "localProxy",
+          "observedAt": 6,
+          "deliveredAt": 6.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ki-p-1",
+          "source": "localProxy",
+          "observedAt": 22,
+          "deliveredAt": 22.05,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ki-p-2",
+          "source": "localProxy",
+          "observedAt": 30,
+          "deliveredAt": 30.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ki-p-3",
+          "source": "localProxy",
+          "observedAt": 58,
+          "deliveredAt": 58.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "ki-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ki-a-1",
+          "source": "acpBridge",
+          "observedAt": 6,
+          "deliveredAt": 6.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ki-a-2",
+          "source": "acpBridge",
+          "observedAt": 22,
+          "deliveredAt": 22.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 540
+        },
+        {
+          "id": "ki-a-3",
+          "source": "acpBridge",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ki-a-4",
+          "source": "acpBridge",
+          "observedAt": 58,
+          "deliveredAt": 58.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "ki-a-5",
+          "source": "acpBridge",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "ki-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "ki-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "restart-recovery",
+      "title": "Claude: Start mitten im laufenden Turn",
+      "provider": "claude-code",
+      "duration": 68,
+      "tags": [
+        "restart",
+        "no-start-hook",
+        "reconciliation"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "working"
+        },
+        {
+          "at": 45,
+          "state": "finished"
+        },
+        {
+          "at": 60,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "rr-f-0",
+          "source": "localArtifact",
+          "observedAt": 0.5,
+          "deliveredAt": 1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "rr-f-1",
+          "source": "localArtifact",
+          "observedAt": 15,
+          "deliveredAt": 16,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "rr-f-2",
+          "source": "localArtifact",
+          "observedAt": 30,
+          "deliveredAt": 31,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "rr-f-3",
+          "source": "localArtifact",
+          "observedAt": 46,
+          "deliveredAt": 47,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "rr-o-0",
+          "source": "openTelemetry",
+          "observedAt": 0,
+          "deliveredAt": 4,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "rr-o-1",
+          "source": "openTelemetry",
+          "observedAt": 45,
+          "deliveredAt": 49,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "rr-o-2",
+          "source": "openTelemetry",
+          "observedAt": 60,
+          "deliveredAt": 64,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "rr-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 4,
+          "deliveredAt": 4.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "rr-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 24,
+          "deliveredAt": 24.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "rr-m-2",
+          "source": "mcpHeartbeat",
+          "observedAt": 40,
+          "deliveredAt": 40.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 20
+        },
+        {
+          "id": "rr-p-0",
+          "source": "localProxy",
+          "observedAt": 0,
+          "deliveredAt": 0.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "rr-p-1",
+          "source": "localProxy",
+          "observedAt": 45,
+          "deliveredAt": 45.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "rr-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "rr-a-1",
+          "source": "acpBridge",
+          "observedAt": 45,
+          "deliveredAt": 45.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "rr-a-2",
+          "source": "acpBridge",
+          "observedAt": 60,
+          "deliveredAt": 60.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "rr-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "rr-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "out-of-order",
+      "title": "Codex: Duplikate und verspätete Events",
+      "provider": "codex",
+      "duration": 72,
+      "tags": [
+        "duplicates",
+        "out-of-order",
+        "error"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 10,
+          "state": "working"
+        },
+        {
+          "at": 30,
+          "state": "finished"
+        },
+        {
+          "at": 40,
+          "state": "working"
+        },
+        {
+          "at": 55,
+          "state": "error"
+        },
+        {
+          "at": 65,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "oo-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "oo-h-1",
+          "source": "hook",
+          "observedAt": 10,
+          "deliveredAt": 10.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "oo-h-2",
+          "source": "hook",
+          "observedAt": 30,
+          "deliveredAt": 31,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "oo-h-2",
+          "source": "hook",
+          "observedAt": 30,
+          "deliveredAt": 32,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "oo-h-3",
+          "source": "hook",
+          "observedAt": 40,
+          "deliveredAt": 40.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "oo-h-4",
+          "source": "hook",
+          "observedAt": 55,
+          "deliveredAt": 58,
+          "state": "error",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 300
+        },
+        {
+          "id": "oo-h-late",
+          "source": "hook",
+          "observedAt": 42,
+          "deliveredAt": 59,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "oo-h-5",
+          "source": "hook",
+          "observedAt": 65,
+          "deliveredAt": 65.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "oo-f-0",
+          "source": "localArtifact",
+          "observedAt": 2,
+          "deliveredAt": 3,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "oo-f-1",
+          "source": "localArtifact",
+          "observedAt": 12,
+          "deliveredAt": 13,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "oo-f-2",
+          "source": "localArtifact",
+          "observedAt": 32,
+          "deliveredAt": 33,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "oo-f-3",
+          "source": "localArtifact",
+          "observedAt": 43,
+          "deliveredAt": 44,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "oo-r-0",
+          "source": "runtimeAPI",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "oo-r-1",
+          "source": "runtimeAPI",
+          "observedAt": 10,
+          "deliveredAt": 10.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "oo-r-2",
+          "source": "runtimeAPI",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "oo-r-3",
+          "source": "runtimeAPI",
+          "observedAt": 40,
+          "deliveredAt": 40.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "oo-r-4",
+          "source": "runtimeAPI",
+          "observedAt": 55,
+          "deliveredAt": 55.1,
+          "state": "error",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 470
+        },
+        {
+          "id": "oo-r-5",
+          "source": "runtimeAPI",
+          "observedAt": 65,
+          "deliveredAt": 65.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 430
+        },
+        {
+          "id": "oo-o-0",
+          "source": "openTelemetry",
+          "observedAt": 11,
+          "deliveredAt": 14,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "oo-o-1",
+          "source": "openTelemetry",
+          "observedAt": 31,
+          "deliveredAt": 34,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "oo-o-2",
+          "source": "openTelemetry",
+          "observedAt": 41,
+          "deliveredAt": 44,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "oo-o-3",
+          "source": "openTelemetry",
+          "observedAt": 55,
+          "deliveredAt": 59,
+          "state": "error",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "oo-p-0",
+          "source": "localProxy",
+          "observedAt": 10,
+          "deliveredAt": 10.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "oo-p-1",
+          "source": "localProxy",
+          "observedAt": 30,
+          "deliveredAt": 30.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "oo-p-2",
+          "source": "localProxy",
+          "observedAt": 40,
+          "deliveredAt": 40.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "oo-p-3",
+          "source": "localProxy",
+          "observedAt": 55,
+          "deliveredAt": 55.05,
+          "state": "error",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "oo-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "oo-a-1",
+          "source": "acpBridge",
+          "observedAt": 10,
+          "deliveredAt": 10.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "oo-a-2",
+          "source": "acpBridge",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "oo-a-3",
+          "source": "acpBridge",
+          "observedAt": 40,
+          "deliveredAt": 40.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "oo-a-4",
+          "source": "acpBridge",
+          "observedAt": 55,
+          "deliveredAt": 55.1,
+          "state": "error",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 540
+        },
+        {
+          "id": "oo-a-5",
+          "source": "acpBridge",
+          "observedAt": 65,
+          "deliveredAt": 65.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "oo-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2100
+        },
+        {
+          "id": "oo-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2100
+        }
+      ]
+    },
+    {
+      "id": "long-running-turn",
+      "title": "Claude: langer Turn und Heartbeats",
+      "provider": "claude-code",
+      "duration": 740,
+      "tags": [
+        "long-running",
+        "confidence-decay",
+        "heartbeat"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 700,
+          "state": "finished"
+        },
+        {
+          "at": 730,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "lt-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "lt-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "lt-h-2",
+          "source": "hook",
+          "observedAt": 700,
+          "deliveredAt": 700.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "lt-h-3",
+          "source": "hook",
+          "observedAt": 730,
+          "deliveredAt": 730.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "lt-f-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "lt-f-1",
+          "source": "localArtifact",
+          "observedAt": 7,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "lt-f-2",
+          "source": "localArtifact",
+          "observedAt": 60,
+          "deliveredAt": 61,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-3",
+          "source": "localArtifact",
+          "observedAt": 120,
+          "deliveredAt": 121,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-4",
+          "source": "localArtifact",
+          "observedAt": 180,
+          "deliveredAt": 181,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-5",
+          "source": "localArtifact",
+          "observedAt": 240,
+          "deliveredAt": 241,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-6",
+          "source": "localArtifact",
+          "observedAt": 300,
+          "deliveredAt": 301,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-7",
+          "source": "localArtifact",
+          "observedAt": 360,
+          "deliveredAt": 361,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-8",
+          "source": "localArtifact",
+          "observedAt": 420,
+          "deliveredAt": 421,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-9",
+          "source": "localArtifact",
+          "observedAt": 480,
+          "deliveredAt": 481,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-10",
+          "source": "localArtifact",
+          "observedAt": 540,
+          "deliveredAt": 541,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-11",
+          "source": "localArtifact",
+          "observedAt": 600,
+          "deliveredAt": 601,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-12",
+          "source": "localArtifact",
+          "observedAt": 660,
+          "deliveredAt": 661,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lt-f-13",
+          "source": "localArtifact",
+          "observedAt": 702,
+          "deliveredAt": 703,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "lt-o-0",
+          "source": "openTelemetry",
+          "observedAt": 8,
+          "deliveredAt": 12,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900,
+          "validFor": 720
+        },
+        {
+          "id": "lt-o-1",
+          "source": "openTelemetry",
+          "observedAt": 700,
+          "deliveredAt": 704,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "lt-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 120,
+          "deliveredAt": 120.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-2",
+          "source": "mcpHeartbeat",
+          "observedAt": 210,
+          "deliveredAt": 210.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-3",
+          "source": "mcpHeartbeat",
+          "observedAt": 300,
+          "deliveredAt": 300.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-4",
+          "source": "mcpHeartbeat",
+          "observedAt": 390,
+          "deliveredAt": 390.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-5",
+          "source": "mcpHeartbeat",
+          "observedAt": 480,
+          "deliveredAt": 480.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-6",
+          "source": "mcpHeartbeat",
+          "observedAt": 570,
+          "deliveredAt": 570.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-m-7",
+          "source": "mcpHeartbeat",
+          "observedAt": 660,
+          "deliveredAt": 660.1,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180,
+          "validFor": 90
+        },
+        {
+          "id": "lt-p-0",
+          "source": "localProxy",
+          "observedAt": 5,
+          "deliveredAt": 5.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800,
+          "validFor": 720
+        },
+        {
+          "id": "lt-p-1",
+          "source": "localProxy",
+          "observedAt": 700,
+          "deliveredAt": 700.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "lt-a-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "lt-a-1",
+          "source": "acpBridge",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520,
+          "validFor": 720
+        },
+        {
+          "id": "lt-a-2",
+          "source": "acpBridge",
+          "observedAt": 700,
+          "deliveredAt": 700.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "lt-a-3",
+          "source": "acpBridge",
+          "observedAt": 730,
+          "deliveredAt": 730.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "lt-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "lt-u-1",
+          "source": "accountUsage",
+          "observedAt": 300,
+          "deliveredAt": 305,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "lt-u-2",
+          "source": "accountUsage",
+          "observedAt": 600,
+          "deliveredAt": 605,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "otel-batch-delay",
+      "title": "Codex: OTLP-Exporter-Batching verzögert eine Freigabe",
+      "provider": "codex",
+      "duration": 150,
+      "tags": [
+        "otel",
+        "batching",
+        "actionable-latency"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 30,
+          "state": "needsPermission"
+        },
+        {
+          "at": 95,
+          "state": "working"
+        },
+        {
+          "at": 120,
+          "state": "finished"
+        }
+      ],
+      "observations": [
+        {
+          "id": "ob-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "ob-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 270
+        },
+        {
+          "id": "ob-o-0",
+          "source": "openTelemetry",
+          "observedAt": 30,
+          "deliveredAt": 75,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ob-o-1",
+          "source": "openTelemetry",
+          "observedAt": 95,
+          "deliveredAt": 140,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ob-o-2",
+          "source": "openTelemetry",
+          "observedAt": 120,
+          "deliveredAt": 148,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 900
+        },
+        {
+          "id": "ob-r-0",
+          "source": "runtimeAPI",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "ob-r-1",
+          "source": "runtimeAPI",
+          "observedAt": 95,
+          "deliveredAt": 95.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "ob-r-2",
+          "source": "runtimeAPI",
+          "observedAt": 120,
+          "deliveredAt": 120.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 450
+        },
+        {
+          "id": "ob-f-0",
+          "source": "localArtifact",
+          "observedAt": 7,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "ob-f-1",
+          "source": "localArtifact",
+          "observedAt": 60,
+          "deliveredAt": 61,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "ob-f-2",
+          "source": "localArtifact",
+          "observedAt": 122,
+          "deliveredAt": 123,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "ob-a-0",
+          "source": "acpBridge",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 700
+        },
+        {
+          "id": "ob-a-1",
+          "source": "acpBridge",
+          "observedAt": 95,
+          "deliveredAt": 95.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 700
+        },
+        {
+          "id": "ob-a-2",
+          "source": "acpBridge",
+          "observedAt": 120,
+          "deliveredAt": 120.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 700
+        },
+        {
+          "id": "ob-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 40,
+          "deliveredAt": 40.5,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 200
+        },
+        {
+          "id": "ob-u-0",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 90,
+          "state": null,
+          "kind": "usage",
+          "certainty": "heuristic",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "lost-stop-hook",
+      "title": "Claude: Stop-Hook geht verloren",
+      "provider": "claude-code",
+      "duration": 240,
+      "tags": [
+        "hook-loss",
+        "confidence-decay",
+        "ttl"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 40,
+          "state": "finished"
+        },
+        {
+          "at": 200,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "lsh-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 260
+        },
+        {
+          "id": "lsh-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "lsh-h-2",
+          "source": "hook",
+          "observedAt": 200,
+          "deliveredAt": 200.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "lsh-c-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "lsh-c-1",
+          "source": "acpBridge",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "lsh-c-2",
+          "source": "acpBridge",
+          "observedAt": 40,
+          "deliveredAt": 40.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "lsh-c-3",
+          "source": "acpBridge",
+          "observedAt": 200,
+          "deliveredAt": 200.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "lsh-p-0",
+          "source": "localProxy",
+          "observedAt": 5,
+          "deliveredAt": 5.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "lsh-p-1",
+          "source": "localProxy",
+          "observedAt": 40,
+          "deliveredAt": 40.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "lsh-o-0",
+          "source": "openTelemetry",
+          "observedAt": 6,
+          "deliveredAt": 9,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "lsh-o-1",
+          "source": "openTelemetry",
+          "observedAt": 40,
+          "deliveredAt": 43,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "lsh-a-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "lsh-a-1",
+          "source": "localArtifact",
+          "observedAt": 7,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "lsh-a-2",
+          "source": "localArtifact",
+          "observedAt": 30,
+          "deliveredAt": 31,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 96
+        },
+        {
+          "id": "lsh-a-3",
+          "source": "localArtifact",
+          "observedAt": 41,
+          "deliveredAt": 43,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "lsh-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 10,
+          "deliveredAt": 10.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "lsh-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 30,
+          "deliveredAt": 30.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "lsh-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "lsh-u-1",
+          "source": "accountUsage",
+          "observedAt": 60,
+          "deliveredAt": 65,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "needsinput-heuristic-only",
+      "title": "Claude: needsInput nur heuristisch",
+      "provider": "claude-code",
+      "duration": 90,
+      "tags": [
+        "notification",
+        "unclassified",
+        "actionable"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 25,
+          "state": "needsInput"
+        },
+        {
+          "at": 45,
+          "state": "working"
+        },
+        {
+          "at": 65,
+          "state": "finished"
+        },
+        {
+          "at": 80,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "nih-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 260
+        },
+        {
+          "id": "nih-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "nih-h-2",
+          "source": "hook",
+          "observedAt": 25,
+          "deliveredAt": 25.1,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 300
+        },
+        {
+          "id": "nih-h-3",
+          "source": "hook",
+          "observedAt": 45,
+          "deliveredAt": 45.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "nih-h-4",
+          "source": "hook",
+          "observedAt": 65,
+          "deliveredAt": 65.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "nih-h-5",
+          "source": "hook",
+          "observedAt": 80,
+          "deliveredAt": 80.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "nih-c-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "nih-c-1",
+          "source": "acpBridge",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "nih-c-2",
+          "source": "acpBridge",
+          "observedAt": 25,
+          "deliveredAt": 25.1,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "nih-c-3",
+          "source": "acpBridge",
+          "observedAt": 45,
+          "deliveredAt": 45.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "nih-c-4",
+          "source": "acpBridge",
+          "observedAt": 65,
+          "deliveredAt": 65.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "nih-c-5",
+          "source": "acpBridge",
+          "observedAt": 80,
+          "deliveredAt": 80.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "nih-p-0",
+          "source": "localProxy",
+          "observedAt": 5,
+          "deliveredAt": 5.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "nih-p-1",
+          "source": "localProxy",
+          "observedAt": 25,
+          "deliveredAt": 25.05,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "nih-p-2",
+          "source": "localProxy",
+          "observedAt": 45,
+          "deliveredAt": 45.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "nih-p-3",
+          "source": "localProxy",
+          "observedAt": 65,
+          "deliveredAt": 65.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "nih-o-0",
+          "source": "openTelemetry",
+          "observedAt": 6,
+          "deliveredAt": 9,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "nih-o-1",
+          "source": "openTelemetry",
+          "observedAt": 25,
+          "deliveredAt": 28,
+          "state": "needsInput",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "nih-o-2",
+          "source": "openTelemetry",
+          "observedAt": 45,
+          "deliveredAt": 48,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "nih-o-3",
+          "source": "openTelemetry",
+          "observedAt": 65,
+          "deliveredAt": 68,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "nih-a-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "nih-a-1",
+          "source": "localArtifact",
+          "observedAt": 7,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "nih-a-2",
+          "source": "localArtifact",
+          "observedAt": 67,
+          "deliveredAt": 68,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "nih-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 10,
+          "deliveredAt": 10.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "nih-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 50,
+          "deliveredAt": 50.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "nih-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "sleep-clock-jump",
+      "title": "Claude: Schlafphase und Nachzuegler beim Aufwachen",
+      "provider": "claude-code",
+      "duration": 500,
+      "tags": [
+        "sleep",
+        "wake-reconciliation",
+        "flapping"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 100,
+          "state": "finished"
+        },
+        {
+          "at": 470,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "scj-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 260
+        },
+        {
+          "id": "scj-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "scj-h-2",
+          "source": "hook",
+          "observedAt": 100,
+          "deliveredAt": 100.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "scj-h-3",
+          "source": "hook",
+          "observedAt": 470,
+          "deliveredAt": 470.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "scj-c-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "scj-c-1",
+          "source": "acpBridge",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "scj-c-2",
+          "source": "acpBridge",
+          "observedAt": 100,
+          "deliveredAt": 100.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "scj-c-3",
+          "source": "acpBridge",
+          "observedAt": 470,
+          "deliveredAt": 470.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "scj-p-0",
+          "source": "localProxy",
+          "observedAt": 5,
+          "deliveredAt": 5.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "scj-p-1",
+          "source": "localProxy",
+          "observedAt": 100,
+          "deliveredAt": 100.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "scj-o-0",
+          "source": "openTelemetry",
+          "observedAt": 6,
+          "deliveredAt": 9,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "scj-o-1",
+          "source": "openTelemetry",
+          "observedAt": 95,
+          "deliveredAt": 401,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "scj-o-2",
+          "source": "openTelemetry",
+          "observedAt": 100,
+          "deliveredAt": 402,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "scj-a-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "scj-a-1",
+          "source": "localArtifact",
+          "observedAt": 7,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "scj-a-2",
+          "source": "localArtifact",
+          "observedAt": 102,
+          "deliveredAt": 103,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "scj-a-3",
+          "source": "localArtifact",
+          "observedAt": 100,
+          "deliveredAt": 403,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "scj-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 10,
+          "deliveredAt": 10.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "scj-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 60,
+          "deliveredAt": 60.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "scj-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "scj-u-1",
+          "source": "accountUsage",
+          "observedAt": 405,
+          "deliveredAt": 410,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        }
+      ]
+    },
+    {
+      "id": "codex-lost-sessionend-recovery",
+      "title": "Codex: verlorenes SessionEnd, Recovery ueber Prozesstod",
+      "provider": "codex",
+      "duration": 700,
+      "tags": [
+        "runtime-api",
+        "lost-session-end",
+        "process-death",
+        "end-detection"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 4,
+          "state": "working"
+        },
+        {
+          "at": 30,
+          "state": "needsPermission"
+        },
+        {
+          "at": 38,
+          "state": "working"
+        },
+        {
+          "at": 70,
+          "state": "finished"
+        },
+        {
+          "at": 160,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "crn-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 260
+        },
+        {
+          "id": "crn-h-1",
+          "source": "hook",
+          "observedAt": 4,
+          "deliveredAt": 4.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "crn-r-0",
+          "source": "runtimeAPI",
+          "observedAt": 0,
+          "deliveredAt": 0.15,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 200
+        },
+        {
+          "id": "crn-r-1",
+          "source": "runtimeAPI",
+          "observedAt": 4,
+          "deliveredAt": 4.15,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 210
+        },
+        {
+          "id": "crn-r-2",
+          "source": "runtimeAPI",
+          "observedAt": 30,
+          "deliveredAt": 30.15,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 230
+        },
+        {
+          "id": "crn-r-3",
+          "source": "runtimeAPI",
+          "observedAt": 38,
+          "deliveredAt": 38.15,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 210
+        },
+        {
+          "id": "crn-r-4",
+          "source": "runtimeAPI",
+          "observedAt": 70,
+          "deliveredAt": 70.15,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 220
+        },
+        {
+          "id": "crn-c-0",
+          "source": "acpBridge",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "crn-c-1",
+          "source": "acpBridge",
+          "observedAt": 4,
+          "deliveredAt": 4.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "crn-c-2",
+          "source": "acpBridge",
+          "observedAt": 30,
+          "deliveredAt": 30.1,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 520
+        },
+        {
+          "id": "crn-c-3",
+          "source": "acpBridge",
+          "observedAt": 38,
+          "deliveredAt": 38.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "crn-c-4",
+          "source": "acpBridge",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 500
+        },
+        {
+          "id": "crn-c-5",
+          "source": "acpBridge",
+          "observedAt": 160,
+          "deliveredAt": 160.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 480
+        },
+        {
+          "id": "crn-p-0",
+          "source": "localProxy",
+          "observedAt": 4,
+          "deliveredAt": 4.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "crn-p-1",
+          "source": "localProxy",
+          "observedAt": 30,
+          "deliveredAt": 30.05,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "crn-p-2",
+          "source": "localProxy",
+          "observedAt": 38,
+          "deliveredAt": 38.05,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "crn-p-3",
+          "source": "localProxy",
+          "observedAt": 70,
+          "deliveredAt": 70.05,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 1800
+        },
+        {
+          "id": "crn-o-0",
+          "source": "openTelemetry",
+          "observedAt": 5,
+          "deliveredAt": 8,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "crn-o-1",
+          "source": "openTelemetry",
+          "observedAt": 30,
+          "deliveredAt": 33,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 950
+        },
+        {
+          "id": "crn-o-2",
+          "source": "openTelemetry",
+          "observedAt": 70,
+          "deliveredAt": 73,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 900
+        },
+        {
+          "id": "crn-a-0",
+          "source": "localArtifact",
+          "observedAt": 1,
+          "deliveredAt": 2,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 1024
+        },
+        {
+          "id": "crn-a-1",
+          "source": "localArtifact",
+          "observedAt": 6,
+          "deliveredAt": 7,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "crn-a-2",
+          "source": "localArtifact",
+          "observedAt": 72,
+          "deliveredAt": 73,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "crn-m-0",
+          "source": "mcpHeartbeat",
+          "observedAt": 10,
+          "deliveredAt": 10.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "crn-m-1",
+          "source": "mcpHeartbeat",
+          "observedAt": 45,
+          "deliveredAt": 45.2,
+          "state": "working",
+          "kind": "heartbeat",
+          "certainty": "heuristic",
+          "payloadBytes": 180
+        },
+        {
+          "id": "crn-u-0",
+          "source": "accountUsage",
+          "observedAt": 0,
+          "deliveredAt": 5,
+          "state": null,
+          "kind": "usage",
+          "certainty": "exact",
+          "payloadBytes": 2000
+        },
+        {
+          "id": "crn-x-0",
+          "source": "runtimeAPI",
+          "observedAt": 160,
+          "deliveredAt": 160,
+          "state": null,
+          "kind": "processExit",
+          "certainty": "exact",
+          "payloadBytes": 0
+        }
+      ]
+    },
+    {
+      "id": "grok-permission-file-only",
+      "title": "Grok: Freigabe steht, kein Hook kennt sie",
+      "provider": "grok",
+      "duration": 120,
+      "tags": [
+        "permission",
+        "no-hook-event",
+        "local-artifact",
+        "actionable"
+      ],
+      "truth": [
+        {
+          "at": 0,
+          "state": "idle"
+        },
+        {
+          "at": 5,
+          "state": "working"
+        },
+        {
+          "at": 25,
+          "state": "needsPermission"
+        },
+        {
+          "at": 50,
+          "state": "working"
+        },
+        {
+          "at": 70,
+          "state": "finished"
+        },
+        {
+          "at": 100,
+          "state": "closed"
+        }
+      ],
+      "observations": [
+        {
+          "id": "gpf-h-0",
+          "source": "hook",
+          "observedAt": 0,
+          "deliveredAt": 0.1,
+          "state": "idle",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 260
+        },
+        {
+          "id": "gpf-h-1",
+          "source": "hook",
+          "observedAt": 5,
+          "deliveredAt": 5.1,
+          "state": "working",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 280
+        },
+        {
+          "id": "gpf-h-2",
+          "source": "hook",
+          "observedAt": 70,
+          "deliveredAt": 70.1,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 290
+        },
+        {
+          "id": "gpf-h-3",
+          "source": "hook",
+          "observedAt": 100,
+          "deliveredAt": 100.1,
+          "state": "closed",
+          "kind": "state",
+          "certainty": "exact",
+          "payloadBytes": 250
+        },
+        {
+          "id": "gpf-a-0",
+          "source": "localArtifact",
+          "observedAt": 6,
+          "deliveredAt": 7,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "gpf-a-1",
+          "source": "localArtifact",
+          "observedAt": 25,
+          "deliveredAt": 28,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 512
+        },
+        {
+          "id": "gpf-a-2",
+          "source": "localArtifact",
+          "observedAt": 43,
+          "deliveredAt": 43.5,
+          "state": "needsPermission",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 512
+        },
+        {
+          "id": "gpf-a-3",
+          "source": "localArtifact",
+          "observedAt": 51,
+          "deliveredAt": 52,
+          "state": "working",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        },
+        {
+          "id": "gpf-a-4",
+          "source": "localArtifact",
+          "observedAt": 71,
+          "deliveredAt": 72,
+          "state": "finished",
+          "kind": "state",
+          "certainty": "heuristic",
+          "payloadBytes": 4096
+        }
+      ]
+    }
+  ]
+}

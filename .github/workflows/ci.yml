@@ -1,0 +1,267 @@
+name: CI
+
+# Path filter: this workflow runs the expensive macOS build/test only when
+# package-relevant files change. Docs-only PRs are covered by docs.yml on a
+# Linux runner (1x) and must not burn macOS (10x) minutes for a markdown edit.
+#
+# "Tests" is a required check on main, and a workflow that a `paths:` filter
+# never starts reports no check at all, which blocks a docs-only PR for good
+# (enforce_admins is on, so not even an admin merge gets past it). PRs
+# therefore always start this workflow; the `changes` job decides on a Linux
+# runner whether the macOS job runs, and a job skipped by its `if` reports as
+# passed. Pushes to main keep the plain filter: no required check gates them.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Resources/**'
+      - 'config/**'
+      - 'scripts/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - '.swift-format'
+      - '.github/workflows/**'
+      - '.github/scripts/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect package changes
+    # Pull requests only. On a push the job is skipped, and the `test` job's
+    # condition treats a skipped classification as a package change.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      package: ${{ steps.diff.outputs.package }}
+    steps:
+      - name: Check out repository
+        # Full history: the diff needs the PR's merge base with main.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Same path set as the push filter above. quotePath off: git otherwise
+      # quotes a non-ASCII name such as Sources/Über.swift, and the anchored
+      # pattern misses it. No rename detection: a file moved out of Sources/
+      # must still list its old path.
+      - name: Classify changed paths
+        id: diff
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          files=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")
+          printf '%s\n' "$files"
+          pattern='^(Sources|Tests|Resources|config|scripts)/|^Package\.(swift|resolved)$|^\.swift-format$|^\.github/(workflows|scripts)/'
+          # A here-string, not a pipe: under pipefail, `grep -q` quitting early
+          # can SIGPIPE the writer and turn a match into "no package change".
+          if grep -qE "$pattern" <<< "$files"; then
+            echo "package=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "package=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    name: Tests
+    needs: changes
+    # Fails closed: if the classification breaks or is skipped (every push),
+    # the suite runs instead of being skipped into a passing check.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.package == 'true') }}
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out repository
+        # Default shallow depth is enough: check-current-docs compares a content
+        # fingerprint of the package paths, not a pinned revision, and
+        # detect-source-state only needs `rev-parse HEAD` plus `status`.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Nothing in this job pushes or calls the API, so the checkout token
+          # has no reason to stay in .git/config where any later step could
+          # read it. Matches the security workflow's checkouts.
+          persist-credentials: false
+
+      # Generated OpenCode plugin contracts execute an ES module, never a
+      # string-only substitute. Runtime absence/version drift fails the gate.
+      - name: Set up required plugin test runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.18.0'
+
+      - name: Verify required plugin test runtime
+        shell: bash
+        run: |
+          set -eu
+          test "$(node --version)" = "v22.18.0"
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      # MNT-002: swift-format from the Xcode toolchain, config in .swift-format.
+      # Rule mode fails on rule-pipeline findings and only counts layout
+      # findings until the one-time format commit; then switch to --full.
+      # Exit 2 (the run broke) and any rule or layout finding fail the job.
+      # The 69 rule findings were fixed on 2026-10-19 and the one-time format
+      # commit cleared the layout findings, so the gate now runs --full and
+      # blocks on any new finding.
+      - name: Swift lint (swift-format, strict)
+        run: scripts/lint-swift.sh --full
+
+      # The full honest dependency graph runs on main. On a PR the runner
+      # starts with an empty `.build`, so a clean adds nothing there; the PR
+      # build is the same full build, just without the redundant pass.
+      - name: Clean build (full dependency graph on main)
+        if: github.event_name == 'push'
+        run: swift package clean
+
+      - name: Prove packaging rejects unverifiable release sources
+        run: ./scripts/test-package-app-dirty-guard.sh
+
+      # The v0.1 disk image: refusals before any tool runs, one real ad-hoc
+      # arm64 image built, mounted and checked (Gatekeeper's rejection is
+      # recorded, not enforced). Needs hdiutil and ad-hoc codesign only.
+      - name: Prove the disk image builder refuses early and ships a checkable image
+        run: ./scripts/test-make-dmg.sh
+
+      # Contract of the fresh-Mac sandbox check with a fake bundle and a tiny
+      # fake image; no swift build, no provider CLI, no network.
+      - name: Prove the fresh-Mac sandbox check guards the real HOME
+        run: ./scripts/test-fresh-machine-check.sh
+
+      - name: Prove the staged artifact swap stays complete
+        run: ./scripts/test-rebuild-relaunch-swap.sh
+
+      - name: Prove source-state detection ignores editor files only
+        run: ./scripts/test-source-state.sh
+
+      - name: Prove the Swift lint gate fails closed
+        run: ./scripts/test-lint-swift.sh
+
+      # The readiness plan itself lives in the DevKit checkout outside this
+      # repository, so the step skips on a runner without it and asserts the
+      # contract anywhere the catalog is present.
+      - name: Prove readiness-plan ID collection is complete
+        run: ./scripts/test-collect-readiness-plan-ids.sh
+
+      # The provider acceptance harness and the restart counter check are
+      # Python scripts with their own tests, which nothing ran before. The
+      # tests are plain unittest cases, so the runner's stdlib runs them and
+      # the job installs no unpinned third-party package for it. Locally
+      # `python3 -m pytest Tests/AcceptanceHarnessTests` collects the same set.
+      - name: Run acceptance harness tests
+        run: python3 -m unittest discover -s Tests/AcceptanceHarnessTests -p 'test_*.py' -v
+
+      - name: Build tests and reject warnings
+        shell: bash
+        run: |
+          set -o pipefail
+          swift build --build-tests 2>&1 | tee build.log
+          if grep -n "warning:" build.log; then
+            echo "Build warnings are treated as failures."
+            exit 1
+          fi
+
+      # ENV-001 supporting evidence: a stock runner has no AI client, so
+      # detection must find nothing and write no hook file. The script test
+      # proves the gate fails closed (a client on PATH, a detected provider, or
+      # a written file all exit non-zero).
+      - name: Prove clean-room detection writes nothing
+        run: |
+          ./scripts/test-check-clean-room.sh
+          ./scripts/check-clean-room.sh .build/debug/aism
+
+      - name: Run test suite and capture the summary
+        shell: bash
+        env:
+          AISM_TEST_LOG: ${{ runner.temp }}/aism-test.log
+        run: |
+          set -o pipefail
+          swift test --skip-build 2>&1 | tee "$AISM_TEST_LOG"
+
+      - name: Check current documentation baseline and links
+        env:
+          # Reuse the summary captured above instead of running `swift test` a
+          # second time. check-current-docs reads the executed/skip counts from
+          # this log to compare against the technical baseline.
+          AISM_TEST_LOG: ${{ runner.temp }}/aism-test.log
+        run: ./scripts/check-current-docs.sh
+
+      - name: Reject private Apple symbol paths
+        shell: bash
+        # grep, not ripgrep: the runner has no `rg`, and `if rg …; then` reads
+        # its exit 127 as "no match", so this gate passed without ever looking.
+        run: |
+          if grep -rnE '_AXUIElementGetWindow|@_silgen_name' Sources; then
+            echo "Private Apple symbol found in production sources."
+            exit 1
+          fi
+
+      # Everything below is the release-side gate and only runs on the main
+      # merge: rendering views for a human to review, and building/packaging the
+      # app. Both are slow (a second full build in release mode, two
+      # architectures) and produce nothing a PR reviewer needs.
+
+      # Twelve of the suite's skips are render cases. Without this they never
+      # run anywhere but on a developer's machine, so a view could regress
+      # visually for weeks with a green pipeline. Deliberately no pixel
+      # comparison: a stored baseline would break on every OS font change. The
+      # artifact is for a human to look at.
+      - name: Render the views for review
+        if: github.event_name == 'push'
+        env:
+          AISM_RENDER_DIR: ${{ runner.temp }}/aism-render
+        run: |
+          mkdir -p "$AISM_RENDER_DIR"
+          swift test --skip-build --filter VisualRenderHarness
+          ls -la "$AISM_RENDER_DIR"
+
+      - name: Upload rendered views
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rendered-views
+          path: ${{ runner.temp }}/aism-render
+          retention-days: 14
+
+      - name: Build and verify credential-free release artifact
+        if: github.event_name == 'push'
+        # Explicitly ad-hoc: the script otherwise prefers a local signing
+        # identity, and CI must not depend on what a runner keychain holds.
+        env:
+          AISM_VERIFICATION_RUN: "1"
+          AISM_SIGNING_IDENTITY: "-"
+        run: ./scripts/package-app.sh
+
+      - name: Verify build provenance manifest
+        if: github.event_name == 'push'
+        run: ./scripts/verify-installed-build.sh dist/AISessionMonitor.app dist/AISessionMonitor.build.json
+
+      - name: Verify the shipped standalone verifier
+        if: github.event_name == 'push'
+        working-directory: dist
+        run: ./verify-installed-build.sh
+
+      - name: Verify archive checksum
+        if: github.event_name == 'push'
+        run: cd dist && shasum -a 256 -c AISessionMonitor.zip.sha256
+
+      - name: Prove manifest tampering is rejected
+        if: github.event_name == 'push'
+        env:
+          AISM_REAL_ARTIFACT: dist
+        run: ./scripts/test-verify-installed-build.sh

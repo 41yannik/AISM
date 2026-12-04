@@ -1,0 +1,85 @@
+name: Bug report
+description: Report incorrect, unstable, or regressed behavior.
+title: "bug: "
+labels:
+  - "type:bug"
+  - "needs:triage"
+assignees:
+  - "41yannik"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include prompts, answers, full window titles, credentials, or personal paths. Redact diagnostics before attaching them.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What is wrong, and what user impact does it have?
+      placeholder: A session remains shown as working after…
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Suggested priority
+      options:
+        - P0 — data integrity, privacy, security, or unusable core flow
+        - P1 — MVP-critical incorrect behavior
+        - P2 — limited impact or polish
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Provide the smallest repeatable sequence.
+      placeholder: |
+        1. Start…
+        2. Trigger…
+        3. Observe…
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: macOS version, Mac architecture, Xcode/Swift version, and app commit or build.
+      placeholder: macOS 26.x, Apple Silicon, Xcode 26.x, commit abc1234
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence
+      description: Add sanitized logs, diagnostics, screenshots, or test output if available.
+      render: shell
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation
+      options:
+        - label: I removed prompts, answers, credentials, personal paths, and unredacted window titles.
+          required: true
+        - label: I searched existing issues and did not find a duplicate.
+          required: true

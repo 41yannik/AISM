@@ -1,0 +1,6 @@
+# Reviewed false positives, by gitleaks fingerprint
+# (commit:path:rule:line — the commit is the one that INTRODUCED the line, so an
+# inline `gitleaks:allow` in today's file cannot silence a historical diff).
+#
+# Every entry here must name why it is not a secret. An unexplained fingerprint
+# is indistinguishable from a suppressed real leak.

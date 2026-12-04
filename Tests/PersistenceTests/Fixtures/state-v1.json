@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "recentEventIDs": ["fixture-event-1", "fixture-event-2"],
+  "sessions": {
+    "claude-code#fixture-a": {
+      "key": {"provider": "claude-code", "providerSessionID": "fixture-a"},
+      "cwd": "/tmp/fixture-a",
+      "tty": null,
+      "parentPID": 4242,
+      "processTree": [4242, 4200],
+      "activity": {"working": {}},
+      "attention": "unseen",
+      "confidence": "exact",
+      "lifecycle": "live",
+      "activityChangedAt": "2026-08-01T10:00:00Z",
+      "lastObservedAt": "2026-08-01T10:00:05Z"
+    },
+    "codex#fixture-b": {
+      "key": {"provider": "codex", "providerSessionID": "fixture-b"},
+      "cwd": "/tmp/fixture-b",
+      "processTree": [],
+      "activity": {"turnFinished": {}},
+      "attention": "seen",
+      "confidence": "exact",
+      "lifecycle": "closed",
+      "closedAt": "2026-08-01T09:30:00Z",
+      "activityChangedAt": "2026-08-01T09:00:00Z",
+      "lastObservedAt": "2026-08-01T09:30:00Z"
+    }
+  }
+}
