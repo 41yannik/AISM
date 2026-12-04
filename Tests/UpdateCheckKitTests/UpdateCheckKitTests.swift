@@ -265,6 +265,9 @@ final class UpdateCheckKitTests: XCTestCase {
         let transport = StubTransport(result: .success((200, manifestData)))
         let checker = UpdateChecker(transport: transport, publicKey: key.publicKey)
 
+        let expectedNotesURL = try XCTUnwrap(URL(string: Self.validNotesURL))
+        let expectedDMGURL = try XCTUnwrap(URL(string: Self.validDMGURL))
+
         // Older semver -> update available.
         let newerSemver = await checker.check(currentVersion: "0.1.9", currentBuild: "99")
         XCTAssertEqual(
@@ -273,8 +276,8 @@ final class UpdateCheckKitTests: XCTestCase {
                 version: "0.2.0",
                 build: 5,
                 sha256: Self.validSHA256,
-                releaseNotesURL: URL(string: Self.validNotesURL)!,
-                dmgURL: URL(string: Self.validDMGURL)!))
+                releaseNotesURL: expectedNotesURL,
+                dmgURL: expectedDMGURL))
 
         // Same semver, older build -> update available.
         let newerBuild = await checker.check(currentVersion: "0.2.0", currentBuild: "4")
@@ -284,8 +287,8 @@ final class UpdateCheckKitTests: XCTestCase {
                 version: "0.2.0",
                 build: 5,
                 sha256: Self.validSHA256,
-                releaseNotesURL: URL(string: Self.validNotesURL)!,
-                dmgURL: URL(string: Self.validDMGURL)!))
+                releaseNotesURL: expectedNotesURL,
+                dmgURL: expectedDMGURL))
 
         // Same semver and same build -> up to date.
         let same = await checker.check(currentVersion: "0.2.0", currentBuild: "5")

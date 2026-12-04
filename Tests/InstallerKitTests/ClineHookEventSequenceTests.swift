@@ -36,6 +36,7 @@ final class ClineHookEventSequenceTests: XCTestCase {
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
 
+        // nosemgrep: aism-process-construction -- test runs generated Cline hook script in temp dir with piped stdin
         let process = Process()
         process.executableURL = scriptURL
         let stdinPipe = Pipe()

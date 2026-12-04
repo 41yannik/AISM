@@ -21,8 +21,8 @@ Account-Modulen sowie die statische Download-Website unter `website/` (für
 Betreiberfreigabe) sowie die MIT-Open-Source-Umstellung, Host-Migration auf
 `aisessionmonitor.yannik-h-huber.de` und englische OSS-Website (`785fe321`).
 Der unten eingetragene Paket-Fingerprint
-`0a2a9ac0c4e6f9737c0f485c562e6b28f7c6f3a7c544e2a89a34a727fa3ad3c6` (öffentlicher
-MIT-OSS-Export) und der verifizierte Prüflauf mit **3923** Tests beschreiben diesen
+`4ed9560f53758c33e62b4bcf355a4dfc077c0af6a59726696e41c7ac0f828ebf` (öffentlicher
+MIT-OSS-Export inkl. SAST-Triage und App-Icon-Asset) und der verifizierte Prüflauf mit **3923** Tests beschreiben diesen
 Quellstand; kein neues App-Bundle gebaut. Grok-B7-Live-Prüfung,
 Lead-1- sowie reale Host-/Provider-Abnahmen bleiben offen; notarisierter
 Direkt-Download bleibt `NO-GO`.
@@ -366,7 +366,9 @@ not a frozen public release candidate. Real provider/host, keyboard/VoiceOver,
 performance/platform and distribution gates remain open; see the
 go-live matrix.
 
-- Paket-Fingerprint: `0a2a9ac0c4e6f9737c0f485c562e6b28f7c6f3a7c544e2a89a34a727fa3ad3c6`
+- Paket-Fingerprint: `4ed9560f53758c33e62b4bcf355a4dfc077c0af6a59726696e41c7ac0f828ebf`
+  (Public MIT OSS export on `main` after Semgrep SAST triage annotations in `AppDelegate.swift` and `UpdateCheckClient.swift`, `XCTUnwrap` test hardening, and adding `Stilbook/AISM-App-Icon.png` for DMG packaging; source content only.)
+- Previous Paket-Fingerprint `0a2a9ac0c4e6f9737c0f485c562e6b28f7c6f3a7c544e2a89a34a727fa3ad3c6`
   (Public MIT OSS export on `main`: `LicensingKit` retired, website v0.1.0 Build 2 signed manifest and verification tests, host migration to `aisessionmonitor.yannik-h-huber.de`, English OSS website and doc cleanup; source content only.)
 - Previous Paket-Fingerprint `403c5ce9017affde7ee98c2d8e5bb6719c2faefed56ee17092d623d45716ea80`
   (`feat/v0.1-public-beta-readiness` at `785fe321`: MIT license migration, host migration to `aisessionmonitor.yannik-h-huber.de`, English OSS website and doc cleanup; source content only, no app bundle rebuilt.)

@@ -56,14 +56,16 @@ final class UpdateCheckControllerTests: XCTestCase {
             })
 
         let result = await controller.performCheck()
+        let expectedNotesURL = try XCTUnwrap(URL(string: Self.notesURL))
+        let expectedDMGURL = try XCTUnwrap(URL(string: Self.dmgURL))
         XCTAssertEqual(
             result,
             .updateAvailable(
                 version: "0.2.0",
                 build: 2,
                 sha256: Self.sha256,
-                releaseNotesURL: URL(string: Self.notesURL)!,
-                dmgURL: URL(string: Self.dmgURL)!))
+                releaseNotesURL: expectedNotesURL,
+                dmgURL: expectedDMGURL))
         XCTAssertEqual(presented.count, 1)
         XCTAssertTrue(presented[0].title.contains("0.2.0"))
         XCTAssertTrue(presented[0].message.contains(Self.sha256))

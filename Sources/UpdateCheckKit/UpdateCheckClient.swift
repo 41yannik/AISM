@@ -69,6 +69,7 @@ public final class URLSessionUpdateTransport: NSObject, UpdateHTTPTransport,
         headers["User-Agent"] = Self.userAgent
         headers["Accept-Language"] = ""
         configuration.httpAdditionalHeaders = headers
+        // nosemgrep: aism-network-outside-quota-fetcher -- ADR-027 opt-in user-triggered update check
         session = URLSession(configuration: configuration)
         super.init()
     }
@@ -77,6 +78,7 @@ public final class URLSessionUpdateTransport: NSObject, UpdateHTTPTransport,
         guard UpdateCheckEndpoint.isAllowedManifestURL(url) else {
             throw UpdateHTTPError.endpointNotAllowed
         }
+        // nosemgrep: aism-network-outside-quota-fetcher -- ADR-027 opt-in user-triggered update check
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
