@@ -7,6 +7,7 @@ final class ProcessInspectorTTYTests: XCTestCase {
     /// A hook's own stdio is pipes, so the terminal must come from the agent
     /// process. `script` runs its child on a fresh pseudo terminal.
     func testTheControllingTerminalIsFoundForAProcessOnATerminal() throws {
+        // nosemgrep: aism-process-construction -- test spawns /usr/bin/script with fixed argv to allocate a pty for controllingTTY
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
         process.arguments = ["-q", "/dev/null", "/bin/sleep", "30"]

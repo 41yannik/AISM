@@ -1640,6 +1640,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         if let autoRun {
                             // nosemgrep: aism-process-construction -- /usr/bin/osascript passes the static catalog command via argv, no interpolation, no secrets
                             let osa = Process()
+                            // nosemgrep: aism-process-runs-shell-or-interpreter -- fixed AppleScript passes shell-quoted static catalog command via argv, no AppleScript interpolation, no user input, no secrets
                             osa.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
                             osa.arguments = [
                                 "-e", "on run argv",
