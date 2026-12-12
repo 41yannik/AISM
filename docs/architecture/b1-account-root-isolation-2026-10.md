@@ -57,3 +57,28 @@ real account and is not part of B1.
 - The plan table in
   `docs/superpowers/plans/2026-10-09-session-status-navigation-keychain-hover.md`
   carries the same outcome per row.
+
+## Next acceptance run for multiple accounts
+
+Keep `tokenSeparationVerifiedProviders` empty until each client passes its own
+check. Use two disposable profiles with distinct sign-ins and no production
+credentials. The operator completes both sign-ins in the provider's CLI.
+Record client version, storage backend and pass/fail only. Never copy secrets,
+account identifiers or command output into a fixture.
+
+| Client | Profile selector | Evidence required before enablement |
+|---|---|---|
+| Claude Code | `CLAUDE_CONFIG_DIR` | Confirm independent Keychain sessions and route each status-line sample to its own account instance. |
+| Codex | `CODEX_HOME` | Verify each supported credential backend separately. Match a rollout to its root before attributing quota. |
+| Grok | `GROK_HOME` | Verify the direct root layout and isolated sign-out. Leave quota unavailable when no supported source identifies the account. |
+
+1. Exercise the existing instance registry with two labels. Reject aliases of
+   the same directory and keep the original account's key stable.
+2. Run both clients concurrently. Verify that changing the active terminal,
+   quitting AISM and restarting cannot swap samples or duplicate totals.
+   Show unknown when ownership is ambiguous.
+3. Sign out of the second account and verify the first still works. Reverse
+   the test. Remove a managed instance and check that user-owned roots survive.
+4. Repeat the closed-host and write-volume checks with both accounts. Share
+   the host's scheduling policy across instances. Do not start per-account
+   polling while the app is closed.

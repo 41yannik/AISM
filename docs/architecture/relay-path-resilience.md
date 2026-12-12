@@ -58,7 +58,7 @@ path immediately.
 
 | Capability | Impact | Reason |
 |---|---:|---|
-| Exact permission, question, error and turn-boundary evidence | High | The provider cannot start the relay, so the event never reaches the socket or offline spool. |
+| Exact permission, question, error and turn-boundary evidence | High | The provider cannot start the relay, so the event never reaches the running host. |
 | Local session-file recovery | Low | It reads provider-owned files directly and can continue showing bounded, lower-confidence state. |
 | Codex loopback OTLP | None from the relay path | It uses its own loopback receiver configuration and credential. |
 | Controlled runtime observation | None from the relay path | It enters through the runtime bridge rather than the hook executable. |

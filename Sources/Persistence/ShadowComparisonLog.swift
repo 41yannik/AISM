@@ -122,15 +122,9 @@ public struct ShadowComparisonLog: Sendable {
         var records = read()
         let next = ShadowComparisonRecord(at: at, diagnostics: diagnostics)
         if !hasDifference {
-            // At most one clean marker per calendar day, refreshed in place.
-            if let last = records.last, Self.isSameDay(last.at, at),
-                last.hasDifference
-            {
-                return true
-            }
-            if let last = records.last, Self.isSameDay(last.at, at) {
-                records.removeLast()
-            }
+            // The first observation proves coverage. A later clean sample
+            // cannot erase a difference or add another observed day.
+            if let last = records.last, Self.isSameDay(last.at, at) { return true }
             records.append(next)
             return persist(records)
         }

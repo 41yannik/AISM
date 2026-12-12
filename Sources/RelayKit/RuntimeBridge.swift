@@ -1,4 +1,5 @@
 import CoreFoundation
+import Darwin
 import DomainCore
 import Foundation
 import HookContract
@@ -364,6 +365,82 @@ public final class RuntimeProtocolObserver: @unchecked Sendable {
     }
 }
 
+/// Inspects runtime frames only for an active listener. Forwarding is independent.
+public final class RuntimeSessionCapture: @unchecked Sendable {
+    private struct SocketIdentity: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let birthSeconds: Int
+        let birthNanos: Int
+
+        init?(path: String) {
+            var info = stat()
+            guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFSOCK else {
+                return nil
+            }
+            device = info.st_dev
+            inode = info.st_ino
+            birthSeconds = info.st_birthtimespec.tv_sec
+            birthNanos = info.st_birthtimespec.tv_nsec
+        }
+    }
+
+    private let provider: String
+    private let socketPath: String
+    private let lock = NSLock()
+    private var socket: SocketIdentity?
+    private var listener: RelaySelfTestProbe.ListenerProcess?
+    private var observer: RuntimeProtocolObserver?
+    private var retryAfter: TimeInterval = 0
+    private var partialDirections: Set<RuntimeBridgeDirection> = []
+    private var skippedDirections: Set<RuntimeBridgeDirection> = []
+
+    public init(provider: String, socketPath: String) {
+        self.provider = provider
+        self.socketPath = socketPath
+    }
+
+    public func observe(_ data: Data, direction: RuntimeBridgeDirection) -> [RuntimeLifecycleSignal] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let lastByte = data.last else { return [] }
+        let previousPartial = partialDirections
+        if lastByte == 0x0A {
+            partialDirections.remove(direction)
+        } else {
+            partialDirections.insert(direction)
+        }
+
+        let socket = SocketIdentity(path: socketPath)
+        if socket != self.socket || listener?.isAlive == false {
+            self.socket = socket
+            listener = nil
+            observer = nil
+            retryAfter = 0
+        }
+        guard let socket else { return [] }
+        if observer == nil {
+            let now = MonotonicDeadline.monotonicNow()
+            guard now >= retryAfter else { return [] }
+            retryAfter = now + 0.25
+            guard let listener = RelaySelfTestProbe.listenerProcess(socketPath: socketPath),
+                SocketIdentity(path: socketPath) == socket
+            else { return [] }
+            self.listener = listener
+            observer = RuntimeProtocolObserver(provider: provider)
+            skippedDirections = previousPartial
+        }
+        guard let observer else { return [] }
+        // A frame that started in a different connection epoch cannot become evidence.
+        if skippedDirections.contains(direction) {
+            guard let newline = data.firstIndex(of: 0x0A) else { return [] }
+            skippedDirections.remove(direction)
+            return observer.consume(data.suffix(from: data.index(after: newline)), direction: direction)
+        }
+        return observer.consume(data, direction: direction)
+    }
+}
+
 public enum RuntimeEventEmitter {
     @discardableResult
     public static func emit(
@@ -394,12 +471,6 @@ public enum RuntimeEventEmitter {
             toolName: signal.toolName)
         guard var data = try? JSONEncoder().encode(wire) else { return false }
         data.append(0x0a)
-        if SocketClient.send(data, to: socketPath, deadline: 0.20) {
-            return true
-        }
-        return EventSpool.append(
-            data,
-            config: .besideSocket(socketPath),
-            deadline: MonotonicDeadline(budget: 0.20))
+        return SocketClient.send(data, to: socketPath, deadline: 0.20)
     }
 }

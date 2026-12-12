@@ -16,7 +16,7 @@ The app/CLI executable is `aism`; packaged hooks use the sibling
 
 - **Headless subcommands** — `relay` (transition fallback), `emit`, `serve`, `status`, `providers`, `install-hooks`, `uninstall-hooks`. These run and exit; they never invoke AppKit APIs.
 - **The app** — no argument (or `app`) launches the menu-bar application, which *is* the server (it runs the socket receiver in-process).
-- **Hook helper** — `aism-relay` performs only bounded input, redaction, socket delivery and offline spooling without an AppKit/SwiftUI linkage.
+- **Hook helper** — `aism-relay` checks host availability before bounded input, redaction and socket delivery without an AppKit/SwiftUI linkage.
 
 See [cli-aism.md](../modules/cli-aism.md) and [relay-kit.md](../modules/relay-kit.md).
 The executable location is re-resolved from the live process vnode so moving a

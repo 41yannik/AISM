@@ -210,6 +210,12 @@ final class SessionStoreTests: XCTestCase {
         private let lock = NSLock()
         private var stored: MonitorState?
         private(set) var saves = 0
+        private(set) var encodedBytes = 0
+        private let measureBytes: Bool
+
+        init(measureBytes: Bool = false) {
+            self.measureBytes = measureBytes
+        }
 
         func loadForWriter() -> MonitorState? {
             lock.lock(); defer { lock.unlock() }
@@ -219,6 +225,12 @@ final class SessionStoreTests: XCTestCase {
         func save(_ state: MonitorState) throws {
             lock.lock(); defer { lock.unlock() }
             stored = state
+            if measureBytes {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.sortedKeys]
+                encodedBytes += try encoder.encode(state).count
+            }
             saves += 1
         }
 
@@ -978,9 +990,17 @@ final class SessionStoreTests: XCTestCase {
             criticalFlushInterval: 0.03,
             now: { self.base })
 
+        func waitForPersistence() async throws {
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(2))
+            while clock.now < deadline, await store.hasUnwrittenChanges {
+                try await Task.sleep(for: .milliseconds(10), clock: clock)
+            }
+        }
+
         // New session is a critical transition: lands on the fast window.
         await store.apply(hookEvent(.userPromptSubmit, at: 0, id: "start-1"))
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await waitForPersistence()
         XCTAssertEqual(counting.saves, 1)
         let unwrittenAfterStart = await store.hasUnwrittenChanges
         XCTAssertFalse(unwrittenAfterStart)
@@ -1001,7 +1021,7 @@ final class SessionStoreTests: XCTestCase {
         // Critical transition (working -> turnFinished, attention -> unseen)
         // upgrades the pending 10 s routine timer to the fast critical window.
         await store.apply(hookEvent(.stop(windowFocused: false), at: 11, id: "critical-stop"))
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await waitForPersistence()
         XCTAssertEqual(counting.saves, 2)
         let unwrittenAfterCritical = await store.hasUnwrittenChanges
         XCTAssertFalse(unwrittenAfterCritical)
@@ -1010,6 +1030,51 @@ final class SessionStoreTests: XCTestCase {
                 effective($0, key.storageKey, now: base.addingTimeInterval(11))
             }?.activity,
             .turnFinished)
+    }
+
+    func testRoutineBurstRemainsVisibleAndShutdownSavesLatestRevision() async {
+        let counting = CountingStore()
+        let store = SessionStore(persistence: counting, now: { self.base })
+        await store.apply(hookEvent(.userPromptSubmit, id: "start"))
+        _ = await store.flush()
+        for index in 1...60 {
+            await store.apply(hookEvent(.toolCompleted, at: Double(index), id: "tool-\(index)"))
+        }
+        let live = await store.snapshot()
+        XCTAssertNotEqual(counting.storedState(), live)
+        XCTAssertEqual(counting.saves, 1)
+        _ = await store.flush()
+        XCTAssertEqual(counting.storedState(), live)
+        XCTAssertEqual(counting.saves, 2)
+        await store.performMaintenance()
+        XCTAssertEqual(counting.saves, 2)
+    }
+
+    /// Compare the same routine burst under both scheduling policies.
+    func testRoutineWriteVolumeReplay() async throws {
+        let released = CountingStore(measureBytes: true)
+        let candidate = CountingStore(measureBytes: true)
+        let baseline = SessionStore(
+            persistence: released, flushInterval: 3, criticalFlushInterval: 0.25,
+            now: { self.base })
+        let current = SessionStore(persistence: candidate, now: { self.base })
+        for store in [baseline, current] {
+            await store.apply(hookEvent(.userPromptSubmit, id: "start"))
+            _ = await store.flush()
+        }
+        for index in 1...40 {
+            let event = hookEvent(.toolCompleted, at: Double(index), id: "tool-\(index)")
+            await baseline.apply(event)
+            await current.apply(event)
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        for store in [baseline, current] { _ = await store.flush() }
+        XCTAssertEqual(released.storedState(), candidate.storedState())
+        XCTAssertLessThan(candidate.saves, released.saves)
+        XCTAssertLessThan(candidate.encodedBytes, released.encodedBytes)
+        print(
+            "Write replay: release \(released.saves) saves / \(released.encodedBytes) bytes, "
+                + "candidate \(candidate.saves) saves / \(candidate.encodedBytes) bytes")
     }
 
     func testStateWriterSkipsRedundantSaveForIdenticalState() async throws {

@@ -11,8 +11,7 @@ and HookContract.
 ## Why it exists
 
 `main.swift` remains the user-facing CLI/app front door. `AISMRelay/main.swift`
-is deliberately tiny: bounded stdin, redaction/delivery and owner-only offline
-spooling. Keeping `aism relay` compatible makes hook migration reversible.
+checks the listener before bounded input, redaction and delivery. Keeping `aism relay` compatible makes hook migration reversible.
 
 ## Public API
 
@@ -92,6 +91,6 @@ dependency; black-box linkage tests enforce that boundary. `serve` and
 ## Tests
 
 `Tests/AISMCLITests/` spawns both products: it drives relay/emit → serve →
-status, checks state-neutral health, privacy and offline spooling, verifies
+status, checks state-neutral health, privacy and offline suppression, verifies
 that `aism-relay` has no AppKit/SwiftUI linkage, round-trips structured hook
 installation and verifies the provider matrix.

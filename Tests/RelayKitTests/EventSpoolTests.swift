@@ -167,122 +167,33 @@ final class EventSpoolTests: XCTestCase {
             "claimForDraining must cap bytes read rather than loading an unbounded file")
     }
 
-    func testSeventeenConcurrentRelayWritersLoseZeroEventsWhenAllWorkerSlotsBusy() async throws {
+    func testLiveServerDefersValidEventsAtItsRateLimit() async throws {
         final class NullStore: StatePersisting, @unchecked Sendable {
             func loadForWriter() -> MonitorState? { nil }
             func save(_ state: MonitorState) throws {}
         }
 
-        let socketPath = "/tmp/aism-17-\(UUID().uuidString).sock"
-        defer { unlink(socketPath) }
+        let socketPath = "/tmp/aism-overflow-\(UUID().uuidString).sock"
         let spool = EventSpool.Config(url: directory.appendingPathComponent("overflow.ndjson"))
         let store = SessionStore(persistence: NullStore())
         let server = EventSocketServer(
             socketPath: socketPath,
             store: store,
-            readTimeout: 1.0,
-            maxConnectionLifetime: 2.0,
-            maxConnections: 16,
+            rateLimit: .init(maxEvents: 1, perSeconds: 30),
             deferValid: { EventSpool.append($0, config: spool, deadline: MonotonicDeadline(budget: 0.2)) })
         try server.start()
         defer { server.stop() }
 
-        // Occupy all 16 worker slots so over-capacity connections are closed unread unless spooled.
-        var holders: [Int32] = []
-        var sandboxBlocksConnect = false
-        for _ in 0..<16 {
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-            guard fd >= 0 else { continue }
-            var addr = sockaddr_un()
-            addr.sun_family = sa_family_t(AF_UNIX)
-            withUnsafeMutableBytes(of: &addr.sun_path) { raw in
-                socketPath.utf8CString.withUnsafeBytes { src in
-                    raw.copyBytes(from: src.prefix(raw.count))
-                }
-            }
-            let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-            let rc = withUnsafePointer(to: &addr) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, size) }
-            }
-            if rc == 0 {
-                holders.append(fd)
-            } else {
-                let err = errno
-                close(fd)
-                if err == EPERM {
-                    sandboxBlocksConnect = true
-                    var pair: [Int32] = [-1, -1]
-                    if socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 {
-                        var one: Int32 = 1
-                        setsockopt(
-                            pair[0], SOL_SOCKET, SO_NOSIGPIPE, &one,
-                            socklen_t(MemoryLayout<Int32>.size))
-                        setsockopt(
-                            pair[1], SOL_SOCKET, SO_NOSIGPIPE, &one,
-                            socklen_t(MemoryLayout<Int32>.size))
-                        server.acceptConnectedDescriptorForTesting(pair[1])
-                        holders.append(pair[0])
-                    }
-                }
-            }
+        for index in 0..<4 {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "session_id": "s-\(index)",
+                "cwd": "/tmp/p",
+                "hook_event_name": "UserPromptSubmit",
+            ])
+            XCTAssertEqual(Relay.run(input: payload, socketPath: socketPath, eventID: "relay-\(index)"), 0)
         }
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        let count = 17
-        let usePair = sandboxBlocksConnect
-        DispatchQueue.concurrentPerform(iterations: count) { index in
-            if usePair {
-                let micros = Int64((Date().timeIntervalSince1970 * 1_000_000).rounded())
-                let wire = WireEvent(
-                    schemaVersion: HookEventMapper.wireSchemaVersion,
-                    eventID: "relay-17-\(index)",
-                    provider: "claude-code",
-                    providerSessionID: "s-\(index)",
-                    hookEventName: "UserPromptSubmit",
-                    notificationType: nil,
-                    cwd: "/tmp/p",
-                    tty: nil,
-                    parentPID: nil,
-                    processTree: [],
-                    observedAtMicros: micros)
-                var line = try! JSONEncoder().encode(wire)
-                line.append(0x0A)
-                var pair: [Int32] = [-1, -1]
-                var sent = false
-                if socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 {
-                    var one: Int32 = 1
-                    setsockopt(
-                        pair[0], SOL_SOCKET, SO_NOSIGPIPE, &one,
-                        socklen_t(MemoryLayout<Int32>.size))
-                    setsockopt(
-                        pair[1], SOL_SOCKET, SO_NOSIGPIPE, &one,
-                        socklen_t(MemoryLayout<Int32>.size))
-                    server.acceptConnectedDescriptorForTesting(pair[1])
-                    sent = SocketClient.sendOverConnectedDescriptor(
-                        line, fd: pair[0], deadline: 0.3)
-                    close(pair[0])
-                }
-                if !sent {
-                    _ = EventSpool.append(
-                        line, config: spool, deadline: MonotonicDeadline(budget: 0.2))
-                }
-            } else {
-                let payload = try! JSONSerialization.data(withJSONObject: [
-                    "session_id": "s-\(index)",
-                    "cwd": "/tmp/p",
-                    "hook_event_name": "UserPromptSubmit",
-                ])
-                _ = Relay.run(
-                    input: payload,
-                    socketPath: socketPath,
-                    eventID: "relay-17-\(index)",
-                    deadline: 0.5,
-                    spool: spool)
-            }
-        }
-
-        for fd in holders { close(fd) }
         await server.shutdown()
+        XCTAssertEqual(server.diagnosticsSnapshot().deferred, 3)
 
         if let spooled = EventSpool.claimForDraining(spool) {
             for line in spooled.split(separator: 0x0A, omittingEmptySubsequences: true) {
@@ -294,7 +205,7 @@ final class EventSpoolTests: XCTestCase {
         }
 
         let snapshot = await store.snapshot()
-        XCTAssertEqual(snapshot.sessions.count, count)
+        XCTAssertEqual(snapshot.sessions.count, 4)
     }
 }
 

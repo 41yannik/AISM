@@ -319,8 +319,8 @@ public final class EventSocketServer: @unchecked Sendable {
             clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigpipe,
             socklen_t(MemoryLayout<Int32>.size))
         // Cap concurrent connections so many silent/invalid peers cannot exhaust
-        // the worker pool. Closing without writing `deliveryAckByte` tells
-        // `SocketClient.send` to fall back to `EventSpool.append`.
+        // the worker pool. We reject excess connections before reading them.
+        // The relay drops unacknowledged events without a disk fallback.
         guard activeConnections < maxConnections else {
             close(clientFD)
             diagnostics.droppedCapacity += 1

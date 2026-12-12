@@ -39,6 +39,20 @@ final class ShadowComparisonLogTests: XCTestCase {
         XCTAssertFalse(records[0].hasDifference)
     }
 
+    func testCleanSamplesKeepFirstMarkerAndPreserveLaterConflict() throws {
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(3600)
+        XCTAssertTrue(log.append(clean(), at: start))
+        let original = try Data(contentsOf: log.url)
+        XCTAssertTrue(log.append(clean(8), at: start.addingTimeInterval(30)))
+        XCTAssertEqual(try Data(contentsOf: log.url), original)
+        XCTAssertTrue(log.append(differing(), at: start.addingTimeInterval(60)))
+        XCTAssertTrue(log.append(clean(), at: start.addingTimeInterval(90)))
+        XCTAssertEqual(log.read().map(\.hasDifference), [false, true])
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: start))
+        XCTAssertTrue(log.append(clean(), at: tomorrow))
+        XCTAssertEqual(log.read().map(\.hasDifference), [false, true, false])
+    }
+
     func testNothingComparedIsNotACleanDay() {
         log.append(ShadowFusionDiagnostics(comparedSessions: 0))
 

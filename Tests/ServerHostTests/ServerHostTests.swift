@@ -185,6 +185,51 @@ final class ServerHostTests: XCTestCase {
         running = try ServerHost.start(socketPath: socketPath, stateURL: stateURL, pumps: .disabled)
     }
 
+    func testFailedShutdownFlushLeavesOverflowForTheNextHost() async throws {
+        let host = try ServerHost.start(
+            socketPath: socketPath, stateURL: stateURL, pumps: .disabled, sources: [])
+        running = host
+        defer { try? EventSpool.removeAll(host.spool) }
+        // Quiesce startup replay before adding an event for the final drain.
+        await host.pumps.stopAndWait()
+
+        let drainingURL = URL(fileURLWithPath: host.spool.url.path + ".draining")
+        let manager = FileManager.default
+        try manager.removeItem(at: stateURL)
+        try manager.createDirectory(at: stateURL, withIntermediateDirectories: false)
+        let wire = WireEvent(
+            schemaVersion: HookEventMapper.wireSchemaVersion, eventID: "shutdown-overflow",
+            provider: "claude-code", providerSessionID: "shutdown-overflow",
+            hookEventName: "UserPromptSubmit", notificationType: nil,
+            cwd: nil, workspaceRoot: nil, tty: nil, parentPID: nil, processTree: [],
+            observedAtMicros: Int64(Date().timeIntervalSince1970 * 1_000_000),
+            parentStartTimeMicros: nil)
+        XCTAssertTrue(
+            EventSpool.append(
+                try JSONEncoder().encode(wire), config: host.spool,
+                deadline: MonotonicDeadline(budget: 1)))
+
+        let failed = await host.shutdownAsync()
+        guard case .persistenceFailed(_, .permissionDenied) = failed else {
+            return XCTFail("expected the state directory at the file path to block the final flush")
+        }
+        let stateBeforeExit = await host.store.snapshot()
+        XCTAssertNotNil(stateBeforeExit.sessions["claude-code#shutdown-overflow"])
+        XCTAssertTrue(manager.fileExists(atPath: drainingURL.path))
+
+        try manager.removeItem(at: stateURL)
+        let restarted = try ServerHost.start(
+            socketPath: socketPath, stateURL: stateURL, pumps: .disabled, sources: [])
+        running = restarted
+        let recovered = await restarted.shutdownAsync()
+        guard case .clean = recovered else { return XCTFail("expected recovery to persist") }
+
+        let saved = try XCTUnwrap(FileStateStore(fileURL: stateURL).loadForWriter())
+        XCTAssertNotNil(saved.sessions["claude-code#shutdown-overflow"])
+        XCTAssertFalse(manager.fileExists(atPath: drainingURL.path))
+        XCTAssertFalse(manager.fileExists(atPath: host.spool.url.path))
+    }
+
     func testRecoveryIsPersistedBeforeListening() throws {
         // Seed a live "working" session on disk.
         var s = MonitorState.empty
@@ -276,8 +321,7 @@ final class HostPumpsTests: XCTestCase {
         ])
         XCTAssertEqual(
             Relay.run(
-                input: barrier, socketPath: socketPath, eventID: "barrier-off",
-                spool: .besideSocket(socketPath)),
+                input: barrier, socketPath: socketPath, eventID: "barrier-off"),
             0)
         var barrierArrived = false
         for _ in 0..<250 {

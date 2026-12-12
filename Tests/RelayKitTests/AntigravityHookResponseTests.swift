@@ -54,7 +54,6 @@ final class AntigravityHookResponseTests: XCTestCase {
             .appendingPathComponent("aism-ag-relay-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
-        let spool = EventSpool.Config(url: tempDir.appendingPathComponent("spool.ndjson"))
         let socketPath = tempDir.appendingPathComponent("missing.sock").path
         let enrichment = ProcessEnrichment(parentPID: 99, processTree: [99], tty: nil)
 
@@ -65,7 +64,6 @@ final class AntigravityHookResponseTests: XCTestCase {
                 socketPath: socketPath,
                 provider: "antigravity",
                 enrichment: enrichment,
-                spool: spool,
                 declaredHookEvent: event,
                 antigravityOutput: pipe.fileHandleForWriting)
             try? pipe.fileHandleForWriting.close()
@@ -83,7 +81,6 @@ final class AntigravityHookResponseTests: XCTestCase {
                 socketPath: socketPath,
                 provider: "antigravity",
                 enrichment: enrichment,
-                spool: spool,
                 declaredHookEvent: event,
                 antigravityOutput: pipe.fileHandleForWriting)
             try? pipe.fileHandleForWriting.close()
@@ -101,7 +98,6 @@ final class AntigravityHookResponseTests: XCTestCase {
                 socketPath: socketPath,
                 provider: "antigravity",
                 enrichment: enrichment,
-                spool: spool,
                 declaredHookEvent: event,
                 antigravityOutput: pipe.fileHandleForWriting)
             try? pipe.fileHandleForWriting.close()
@@ -191,42 +187,5 @@ final class AntigravityHookResponseTests: XCTestCase {
             Relay.isForeignClaudeHookAncestor(["node", "zsh", "cursor helper (plugin)", "cursor"]))
         XCTAssertFalse(Relay.isForeignClaudeHookAncestor([]))
 
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("aism-ghost-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        let spool = EventSpool.Config(url: tempDir.appendingPathComponent("spool.ndjson"))
-        let payload = try JSONSerialization.data(withJSONObject: [
-            "hook_event_name": "SessionStart",
-            "session_id": "ghost-session",
-        ])
-
-        let dropped = Relay.run(
-            input: payload,
-            socketPath: tempDir.appendingPathComponent("missing.sock").path,
-            provider: "claude-code",
-            enrichment: ProcessEnrichment(
-                parentPID: 42, processTree: [42, 41], tty: nil,
-                ancestorNames: ["cursor helper (plugin)", "cursor"]),
-            spool: spool,
-            providerExplicitlySpecified: false)
-        XCTAssertEqual(dropped, 0)
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: spool.url.path),
-            "foreign Cursor ancestor without claude binary must not spool a ghost claude-code event")
-
-        let claudeInsideCursor = Relay.run(
-            input: payload,
-            socketPath: tempDir.appendingPathComponent("missing.sock").path,
-            provider: "claude-code",
-            enrichment: ProcessEnrichment(
-                parentPID: 43, processTree: [43, 42, 41], tty: nil,
-                ancestorNames: ["claude", "zsh", "cursor"]),
-            spool: spool,
-            providerExplicitlySpecified: false)
-        XCTAssertEqual(claudeInsideCursor, 0)
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: spool.url.path),
-            "real claude CLI running inside Cursor's terminal must still deliver")
     }
 }

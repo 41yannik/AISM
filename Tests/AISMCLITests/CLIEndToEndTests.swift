@@ -155,9 +155,10 @@ final class CLIEndToEndTests: XCTestCase {
         """.utf8)
 
     func testStatusLineWritesNumericQuotaAndPrintsMinimalLine() throws {
+        try startServe()
         let quota = directory.appendingPathComponent("quota/claude-code.json")
 
-        let result = try run(["statusline", "--quota-file", quota.path], stdin: statusLineJSON)
+        let result = try run(["statusline", "--socket", socketPath, "--quota-file", quota.path], stdin: statusLineJSON)
 
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.output.trimmingCharacters(in: .whitespacesAndNewlines), "[Opus] ctx 23 %")
@@ -187,31 +188,70 @@ final class CLIEndToEndTests: XCTestCase {
         walk(object)
     }
 
-    func testStatusLineWrapsForeignCommandWithTheSameStdin() throws {
+    func testOfflineStatusLineWrapsForeignCommandWithTheSameStdinWithoutWritingQuota() throws {
         let quota = directory.appendingPathComponent("quota/claude-code.json")
         let token = Data("cat | wc -c | tr -d ' '".utf8).base64EncodedString()
 
         let result = try run(
-            ["statusline", "--quota-file", quota.path, "--wrap", token], stdin: statusLineJSON)
+            ["statusline", "--socket", socketPath, "--quota-file", quota.path, "--wrap", token], stdin: statusLineJSON)
 
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(
             result.output.trimmingCharacters(in: .whitespacesAndNewlines),
             "\(statusLineJSON.count)", "the foreign command sees the untouched stdin")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: quota.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: quota.path))
+    }
+
+    func testAntigravityStatusLinesSkipQuotaAndSessionUsageUntilServeStarts() throws {
+        let payload = Data(
+            """
+            {"session_id":"ag-fixture","context_window":{"total_input_tokens":120},
+             "quota":{"five_hour":{"remaining_fraction":0.5}}}
+            """.utf8)
+        let token = Data("cat".utf8).base64EncodedString()
+
+        for executable in [binaryURL, relayBinaryURL] {
+            let quota = directory.appendingPathComponent("quota-\(executable.lastPathComponent).json")
+            let usage = directory.appendingPathComponent("usage-\(executable.lastPathComponent).json")
+            let args = [
+                "statusline", "--socket", try XCTUnwrap(socketPath), "--provider", "antigravity",
+                "--quota-file", quota.path, "--session-usage-file", usage.path, "--wrap", token,
+            ]
+            let offline = try run(executable: executable, arguments: args, stdin: payload)
+            XCTAssertEqual(offline.status, 0)
+            XCTAssertEqual(offline.output, String(decoding: payload, as: UTF8.self))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: quota.path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: usage.path))
+        }
+
+        try startServe()
+        for executable in [binaryURL, relayBinaryURL] {
+            let quota = directory.appendingPathComponent("quota-\(executable.lastPathComponent).json")
+            let usage = directory.appendingPathComponent("usage-\(executable.lastPathComponent).json")
+            let args = [
+                "statusline", "--socket", try XCTUnwrap(socketPath), "--provider", "antigravity",
+                "--quota-file", quota.path, "--session-usage-file", usage.path, "--wrap", token,
+            ]
+            let live = try run(executable: executable, arguments: args, stdin: payload)
+            XCTAssertEqual(live.status, 0)
+            XCTAssertEqual(live.output, String(decoding: payload, as: UTF8.self))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: quota.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: usage.path))
+        }
     }
 
     func testStatusLineWithoutWindowsWritesNothingAndNeverFails() throws {
+        try startServe()
         let quota = directory.appendingPathComponent("quota/claude-code.json")
         let api = Data(#"{"model":{"display_name":"Sonnet"},"context_window":{"used_percentage":null}}"#.utf8)
 
-        let result = try run(["statusline", "--quota-file", quota.path], stdin: api)
+        let result = try run(["statusline", "--socket", socketPath, "--quota-file", quota.path], stdin: api)
 
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.output.trimmingCharacters(in: .whitespacesAndNewlines), "[Sonnet]")
         XCTAssertFalse(FileManager.default.fileExists(atPath: quota.path))
 
-        let garbage = try run(["statusline", "--quota-file", quota.path], stdin: Data("not json".utf8))
+        let garbage = try run(["statusline", "--socket", socketPath, "--quota-file", quota.path], stdin: Data("not json".utf8))
         XCTAssertEqual(garbage.status, 0)
     }
 
@@ -264,15 +304,14 @@ final class CLIEndToEndTests: XCTestCase {
         XCTAssertFalse(linked.contains("SwiftUI.framework"), linked)
     }
 
-    func testMinimalRelayUsesTheSameWireAndOfflineSpool() throws {
+    func testMinimalRelayDeliversWhenServeStarts() throws {
+        try startServe()
         let result = try run(
             executable: relayBinaryURL,
             arguments: ["--socket", socketPath, "--provider", "claude-code"],
             stdin: hookJSON("Stop"))
         XCTAssertEqual(result.status, 0)
-        XCTAssertTrue(
-            FileManager.default.fileExists(
-                atPath: socketPath + ".spool.ndjson"))
+        try waitForStatus(containing: "e2e-project")
     }
 
     func testCodexHookResponseIsExactAndNormalRelayStaysSilent() throws {
@@ -701,63 +740,36 @@ final class CLIEndToEndTests: XCTestCase {
         XCTAssertFalse(persisted.contains("transcript"))
     }
 
-    /// Antigravity's hook payload carries no event name; the installed command
-    /// states it with `--hook-event`. No server runs here, so the relay spools
-    /// offline and the wire result is exactly what lands on disk. A payload
-    /// that names its own event must never be overruled by the flag.
+    /// The installed flag applies only to native payloads missing an event name.
     func testDeclaredHookEventFillsAnAbsentPayloadName() throws {
-        func args(_ socket: String, _ declared: String) -> [String] {
-            [
-                "relay", "--socket", socket, "--provider", "antigravity",
-                "--hook-event", declared,
-            ]
-        }
+        try startServe()
+        let args: [String] = ["--socket", socketPath, "--provider", "antigravity", "--hook-event", "SessionStart"]
 
-        // A native payload that states a contradicting event name is refused.
         let refused = try run(
-            args(socketPath, "Stop"),
-            stdin: Data(#"{"conversationId":"c-e2e","hook_event_name":"SessionStart"}"#.utf8))
+            ["relay"] + args,
+            stdin: Data(#"{"conversationId":"c-conflict","hook_event_name":"Stop"}"#.utf8))
         XCTAssertEqual(refused.status, 0)
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: socketPath + ".spool.ndjson"),
-            "a payload that contradicts the flag must not be spooled")
-
-        // A native payload with no event name takes the declared one.
-        let filled = try run(
-            args(socketPath, "SessionStart"),
-            stdin: Data(#"{"conversationId":"c-e2e"}"#.utf8))
-        XCTAssertEqual(filled.status, 0)
-        XCTAssertEqual(filled.output, "{}\n", "a non-decision event answers nothing new")
-        XCTAssertTrue(
-            try String(contentsOfFile: socketPath + ".spool.ndjson", encoding: .utf8)
-                .contains("SessionStart"),
-            "the declared event fills the absent payload name")
-
-        // The flag exists only for a native Antigravity payload. A payload
-        // without `conversationId` must not take an event from the flag.
         let nonNative = try run(
-            args(socketPath + ".nonnative", "SessionStart"),
-            stdin: Data(#"{"session_id":"s-e2e"}"#.utf8))
+            ["relay"] + args,
+            stdin: Data(#"{"session_id":"s-nonnative"}"#.utf8))
         XCTAssertEqual(nonNative.status, 0)
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: socketPath + ".nonnative.spool.ndjson"),
-            "a non-native payload must not take the declared event")
 
-        // The standalone relay front door honors the same flag.
-        let standaloneSocket = socketPath + ".2"
+        let filled = try run(
+            ["relay"] + args,
+            stdin: Data(#"{"conversationId":"c-cli"}"#.utf8))
+        XCTAssertEqual(filled.status, 0)
+        XCTAssertEqual(filled.output, "{}\n")
+
         let standalone = try run(
-            executable: relayBinaryURL,
-            arguments: [
-                "--socket", standaloneSocket, "--provider", "antigravity",
-                "--hook-event", "SessionStart",
-            ],
-            stdin: Data(#"{"conversationId":"c-e2e"}"#.utf8))
+            executable: relayBinaryURL, arguments: args,
+            stdin: Data(#"{"conversationId":"c-relay"}"#.utf8))
         XCTAssertEqual(standalone.status, 0)
         XCTAssertEqual(standalone.output, "{}\n")
-        XCTAssertTrue(
-            try String(contentsOfFile: standaloneSocket + ".spool.ndjson", encoding: .utf8)
-                .contains("SessionStart"),
-            "the standalone relay honors the declared event too")
+        try waitForState(containing: "c-relay")
+        let persisted = try String(contentsOf: stateURL, encoding: .utf8)
+        XCTAssertTrue(persisted.contains("c-cli"))
+        XCTAssertFalse(persisted.contains("c-conflict"))
+        XCTAssertFalse(persisted.contains("s-nonnative"))
     }
 
     /// Antigravity reads a decision back from a hook handler. A missing answer
@@ -772,9 +784,7 @@ final class CLIEndToEndTests: XCTestCase {
             stdin: Data(#"{"conversationId":"c-e2e","fullyIdle":true,"terminationReason":"model_stop"}"#.utf8))
         XCTAssertEqual(stop.status, 0)
         XCTAssertEqual(stop.output, "{\"decision\":\"allow\"}\n")
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: socketPath + ".spool.ndjson"),
-            "a proven turn end is spooled")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: socketPath + ".spool.ndjson"))
 
         let preToolUse = try run(
             [
@@ -812,6 +822,7 @@ final class CLIEndToEndTests: XCTestCase {
     /// The Antigravity answer must never appear for another provider, and the
     /// `--hook-event` flag must not manufacture an event for one either.
     func testDeclaredHookEventStaysAntigravityOnly() throws {
+        try startServe()
         let result = try run(
             [
                 "relay", "--socket", socketPath, "--provider", "claude-code",
@@ -820,12 +831,14 @@ final class CLIEndToEndTests: XCTestCase {
             stdin: Data(#"{"session_id":"s-e2e"}"#.utf8))
         XCTAssertEqual(result.status, 0)
         XCTAssertEqual(result.output, "", "another provider parses no stdout")
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: socketPath + ".spool.ndjson"),
-            "the flag must not fill an event name for another provider")
+        let marker = hookJSON("UserPromptSubmit", extra: ["session_id": "live-marker"])
+        XCTAssertEqual(try run(["relay", "--socket", socketPath], stdin: marker).status, 0)
+        try waitForState(containing: "live-marker")
+        XCTAssertFalse(try String(contentsOf: stateURL, encoding: .utf8).contains("s-e2e"))
     }
 
     func testDeclaredHookEventDoesNotResurrectMalformedEventNames() throws {
+        try startServe()
         let result = try run(
             [
                 "relay", "--socket", socketPath, "--provider", "antigravity",
@@ -833,9 +846,10 @@ final class CLIEndToEndTests: XCTestCase {
             ],
             stdin: Data(#"{"session_id":"sess-e2e","hook_event_name":123}"#.utf8))
         XCTAssertEqual(result.status, 0)
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: socketPath + ".spool.ndjson"),
-            "a present non-string event name must not be filled by the flag")
+        let marker = hookJSON("UserPromptSubmit", extra: ["session_id": "live-marker"])
+        XCTAssertEqual(try run(["relay", "--socket", socketPath], stdin: marker).status, 0)
+        try waitForState(containing: "live-marker")
+        XCTAssertFalse(try String(contentsOf: stateURL, encoding: .utf8).contains("sess-e2e"))
     }
 
     func testOfflineRelayIsFastSilentAndExitsZero() throws {
@@ -848,35 +862,85 @@ final class CLIEndToEndTests: XCTestCase {
         XCTAssertEqual(result.output, "")
     }
 
-    /// The offline gap this closes: a hook that fires while no app is running
-    /// used to be discarded. It must now survive and appear once serve starts.
-    func testEventFiredWhileOfflineSurvivesUntilServeStarts() throws {
-        let spoolPath = socketPath + ".spool.ndjson"
+    func testQuitDiscardsHooksWithAStaleSocketAndRestartReceivesImmediately() throws {
+        try startServe()
+        let process = try XCTUnwrap(serveProcess)
+        process.terminate()
+        process.waitUntilExit()
+        let savedState = try Data(contentsOf: stateURL)
+
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = socketPath.utf8CString
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: pathBytes.prefix($0.count).map { UInt8(bitPattern: $0) }) }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        close(fd)
+        XCTAssertEqual(bound, 0)
+
+        let args: [String] = ["--socket", socketPath, "--provider", "claude-code"]
+        try assertExitsWithOpenStdin(executable: binaryURL, arguments: ["relay"] + args)
+        try assertExitsWithOpenStdin(executable: relayBinaryURL, arguments: args)
+        let emit = try run(["emit"] + args + ["--event", "finished", "--session", "offline-emit"])
+        XCTAssertEqual(emit.status, 0)
+        XCTAssertEqual(try run(["relay"] + args, stdin: hookJSON("Stop", extra: ["session_id": "offline-cli"])).status, 0)
         XCTAssertEqual(
             try run(
-                ["relay", "--socket", socketPath],
-                stdin: hookJSON("UserPromptSubmit")
+                executable: relayBinaryURL, arguments: args,
+                stdin: hookJSON("Stop", extra: ["session_id": "offline-relay"])
             ).status, 0)
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: spoolPath),
-            "offline relay must park the event")
-        let attributes = try FileManager.default.attributesOfItem(atPath: spoolPath)
-        XCTAssertEqual(attributes[.posixPermissions] as? NSNumber, 0o600)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: socketPath + ".spool.ndjson"))
+        XCTAssertEqual(try Data(contentsOf: stateURL), savedState)
 
+        XCTAssertEqual(unlink(socketPath), 0)
         try startServe()
-        var status = ""
-        for _ in 0..<40 {
-            status = try statusOutput()
-            if status.contains("e2e-project") { break }
-            // State-based poll interval for spool replay visibility.
-            Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(try run(["relay"] + args, stdin: hookJSON("UserPromptSubmit")).status, 0)
+        try waitForState(containing: "sess-e2e")
+        let persisted = try String(contentsOf: stateURL, encoding: .utf8)
+        XCTAssertFalse(persisted.contains("offline-emit"))
+        XCTAssertFalse(persisted.contains("offline-cli"))
+        XCTAssertFalse(persisted.contains("offline-relay"))
+    }
+
+    private func assertExitsWithOpenStdin(executable: URL, arguments: [String]) throws {
+        // nosemgrep: aism-process-construction -- test runs built relay binaries with an unreadable input pipe
+        let child = Process()
+        let stdin = Pipe()
+        let readFD = dup(stdin.fileHandleForReading.fileDescriptor)
+        XCTAssertGreaterThanOrEqual(readFD, 0)
+        defer { close(readFD) }
+        let marker = Data("unread hook input".utf8)
+        try stdin.fileHandleForWriting.write(contentsOf: marker)
+        child.executableURL = executable
+        child.arguments = arguments
+        child.standardInput = stdin
+        try child.run()
+        let deadline = Date().addingTimeInterval(2)
+        while child.isRunning && Date() < deadline {
+            usleep(5_000)
         }
-        XCTAssertTrue(
-            status.contains("e2e-project"),
-            "spooled event did not reach the store: \(status)")
-        XCTAssertFalse(
-            FileManager.default.fileExists(atPath: spoolPath),
-            "a drained spool must be removed")
+        XCTAssertFalse(child.isRunning, "an offline relay must exit with its input pipe still open")
+        try stdin.fileHandleForWriting.close()
+        child.waitUntilExit()
+        XCTAssertEqual(child.terminationStatus, 0)
+
+        var retained = [UInt8](repeating: 0, count: marker.count)
+        XCTAssertEqual(read(readFD, &retained, retained.count), marker.count)
+        XCTAssertEqual(Data(retained), marker)
+    }
+
+    private func waitForState(containing needle: String) throws {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if (try? String(contentsOf: stateURL, encoding: .utf8))?.contains(needle) == true { return }
+            usleep(20_000)
+        }
+        XCTFail("persisted state never contained \(needle)")
     }
 
     /// Isolated `--provider-home` must be the only local-source root `serve`

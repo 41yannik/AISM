@@ -110,7 +110,7 @@ inputs of the export at all.
 
 - **One writer, guaranteed.** The app *is* the server. [ServerHost](../modules/server-host.md) takes an atomic `flock` on a lock file before binding; a second app (or a stray `aism serve`) on the same socket/state fails with `alreadyRunning`. This makes "two processes clobbering `state.json`" impossible — not merely unlikely.
 - **Clean teardown.** App and signal paths close and drain socket ingestion, quiesce all host pumps, flush the store and only then release the writer lock. A failed flush produces a non-clean shutdown result instead of a silent exit 0.
-- **Revisioned write-behind persistence.** UI publication does not wait for encoding. The default two-tier coalescing window (3.0 s for routine updates, 0.25 s for critical transitions) is closed by explicit maintenance and shutdown flushes; a hard kill can lose at most 3.0 s of routine freshness (0.25 s for critical transitions) and startup marks recovered live sessions stale. Retries use 1–60 second backoff.
+- **Revisioned write-behind persistence.** UI publication does not wait for encoding. The default two-tier coalescing window (30 s for routine updates, 0.25 s for critical transitions) is closed by explicit maintenance and shutdown flushes; a hard kill can lose at most 30 s of routine freshness (0.25 s for critical transitions) and startup marks recovered live sessions stale. Retries use 1–60 second backoff.
 
 ## Failure & recovery posture
 
@@ -126,14 +126,14 @@ bound plus a defined fallback. The table names the code that enforces it.
 | Dependency | Timeout | Retry / fallback | Degradation |
 |---|---|---|---|
 | Provider → relay executable | n/a, the provider's own `exec` | hooks name the stable copy beside the socket, synced on every health check and restored from a held descriptor if the bundle is deleted (`StableRelay.swift`); an ineffective repair is recorded once per day (`IntegrationGuardian.swift`) | without a target no hook evidence arrives; health reports `brokenTarget` above any visible rows |
-| Relay → event socket | one `MonotonicDeadline`, 1 s total, spans send *and* spool (`Relay.swift`, `SocketClient.swift`) | on failure the wire line is appended to the owner-only spool within a reserved 50 ms slice (`EventSpool.swift`) | relay always exits 0; the agent client is never blocked |
-| Event socket → server | `SO_RCVTIMEO`/`SO_SNDTIMEO`, default 5 s per connection (`EventSocketServer.swift`) | none by design; sender owns the retry via the spool | stalled reads release the worker, counted in diagnostics |
+| Relay → event socket | one `MonotonicDeadline`, 1 s total, covers the listener check, input and send (`Relay.swift`, `SocketClient.swift`) | on failure the helper drops the event without writing it | relay always exits 0; the agent client is never blocked |
+| Event socket → server | `SO_RCVTIMEO`/`SO_SNDTIMEO`, default 5 s per connection (`EventSocketServer.swift`) | only the running receiver can spool valid overflow | stalled reads release the worker, counted in diagnostics |
 | Spool → store | per-drain budget, host pump every 60 s (`HostPumps.swift`, `SpoolDrainer.swift`) | atomic rename plus a 512-entry dedup window, so a crash mid-drain cannot double-apply | events arrive late, never twice, never as live |
 | Health probe | absolute deadline, default 1 s across connect/write/read (`HealthProbe.swift`) | none; the probe is a status question, not a data path | reports `timeout`/`connection_failed` instead of guessing `ok` |
 | Local OTLP receiver (loopback) | 2 s bind readiness, 16 KiB header cap checked before any body byte, at most 16 open connections, 5 s header and 15 s connection deadline, per-connection cancel (`OTLPHTTPReceiver.swift`) | none; the channel is optional and additive | absent receiver simply yields no OTLP evidence |
 | Accessibility / WindowServer | 50 ms per call, 500 ms per scan, depth-5 cap (`AXTypes.swift`, `AXClient.swift`) | no retry; `cannotComplete` maps to `.timedOut` | correlation returns `ambiguous`, which never auto-activates a window |
 | Local session files | bounded reads (64 KB tail, first `session_meta` line only) | none; unreadable or unparsable files are skipped | the session keeps its hook-derived status instead of a guessed one |
-| `state.json` write-behind | 3.0 s routine / 0.25 s critical coalescing window | retry backoff 1, 2, 4, 8, 15, 30, 60 s (`SessionStore.swift`) | a hard kill loses at most 3.0 s routine / 0.25 s critical freshness (startup marks recovered live sessions stale); a failed flush produces a non-clean shutdown result, not a silent exit 0 |
+| `state.json` write-behind | 30 s routine / 0.25 s critical coalescing window | retry backoff 1, 2, 4, 8, 15, 30, 60 s (`SessionStore.swift`) | a hard kill loses at most 30 s routine / 0.25 s critical freshness (startup marks recovered live sessions stale); a failed flush produces a non-clean shutdown result, not a silent exit 0 |
 | Account balance lookup (ADR-021) | 10 s request and resource timeout, 64 KiB body cap (`AccountBalanceClient.swift`) | one delayed retry per failed pass while a surface is open, no budget and no jitter (`AccountsModel.swift`); HTTPS only, six allowlisted hosts, redirects refused | a failed check reports `checkFailed` and the row keeps the last-known value, never a guessed live number |
 
 **Why there is no circuit breaker.** A circuit breaker exists to stop hammering
@@ -143,9 +143,7 @@ allowlisted host, issued only while the usage overview or settings is open and
 gated by that surface. A breaker adds nothing there, because the call is
 user-gated rather than looped, already carries a 10 s deadline, retries once,
 and fails closed to the last-known value. The equivalent protection everywhere
-else is the deadline plus the spool: an unreachable socket costs the caller its
-budget once, then the event is written to disk instead of being retried in a
-loop. The business-level fallback throughout is the project's first rule,
+else is a deadline. The helper drops an undeliverable event. The business-level fallback throughout is the project's first rule,
 degrade to `unknown`/`ambiguous` rather than present a guessed state as live.
 
 ## Everything is local
@@ -160,13 +158,23 @@ Was **nicht** gelesen wird: `~/.claude/ide/*.lock`. Die Datei enthält ein Zugri
 
 Die Grenze ist typgetragen: die Parsefunktionen geben Werte zurück, die Text strukturell nicht ausdrücken können, und ein `Mirror`-basierter Test schlägt fehl, sobald jemand ein freies Textfeld ergänzt.
 
-## Relay-Spool
+## Quit and restart
 
-Ist der Socket nicht erreichbar oder liegt ein valides Ereignis über dem
-Verarbeitungsbudget, hängt der Relay beziehungsweise Host die Wire-Zeile an
-`<socketpfad>.spool.ndjson` an (Modus 0600, gedeckelt auf 1 MB). Der Host leert
-das Spool beim Start und danach minütlich per atomarem Umbenennen. Der Inhalt
-ist derselbe allowlistete Wire-Vertrag wie über den Socket, enthält also keine
-Prompt- oder Antwortdaten. Bei „Lokale Daten löschen“ wird zuerst der leere
-Primärzustand als Barriere geschrieben; ein späterer Sidecar-Fehler darf den
-alten Primärzustand nicht wiederherstellen.
+Closing the panel leaves the monitor running. Quitting stops the listener.
+Providers may still invoke installed commands. The session relay checks the
+listener before reading hook input. A missing or unresponsive host means
+the relay drops that event. Status-line integrations can still run an
+existing user command without recording AISM usage while the host is down.
+Without a wrapped command, AISM leaves the footer blank until the host
+returns. Producing the usual minimal line would require reading session input.
+A quit between the health reply and delivery may drop an in-flight hook.
+The helper never saves it for later delivery.
+
+The running host retains its owner-only overflow file
+(`<socket>.spool.ndjson`, mode 0600, default limit 1 MiB) for accepted
+events beyond its processing budget. Startup can drain entries left by
+older helpers. A fresh listener accepts new events without reinstalling
+hooks. Recovery may also observe current provider-maintained local state.
+An offline hook event has no delivery guarantee. The UI must treat
+unconfirmed recovered sessions as stale. Clearing data commits the empty
+primary state before sidecar cleanup.

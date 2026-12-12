@@ -101,7 +101,7 @@ otherwise `1`.
 | `relay.process` / `relay.socket` | the relay's own `self-test` child against the socket, the same path onboarding runs | `started` / `answered` |
 | `state.compatibility` | `--state` through the read-only inspection | `missing`, `readable`, `readableWithRepair` |
 | `socket.permissions` | the socket node: a socket, owned by the user, no group or other bits | `ownerOnly` |
-| `spool.directory` | the socket's directory and, if present, the offline spool file, both owner-only | `ownerOnly` |
+| `spool.directory` | the socket's directory and, if present, the host overflow file, both owner-only | `ownerOnly` |
 | `settings.preferences` | the app preference domain and every consulted legacy domain are readable (the fail-closed cases) | `readable` |
 | `client.<provider>` | client presence on `PATH` or as an editor extension, without launching it | `clientDetected`, `clientNotDetected`; fails with `clientMissing` only when that provider's hooks are configured |
 

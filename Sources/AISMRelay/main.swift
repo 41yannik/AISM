@@ -1,5 +1,4 @@
 import Foundation
-import HookContract
 import RelayKit
 import SessionSourceKit
 
@@ -21,10 +20,11 @@ let socketPath =
 // Status-line integrations name this binary's stable copy too, so they survive
 // a deleted or moved app bundle. Branches before the relay reads stdin.
 if arguments.first == "statusline" {
+    let shouldCapture = { RelaySelfTestProbe.isListening(socketPath: socketPath) }
     if AntigravityStatusLineBridge.handlesProvider(flagValue("--provider", in: arguments)) {
-        exit(AntigravityStatusLineBridge.run(arguments: arguments, home: home))
+        exit(AntigravityStatusLineBridge.run(arguments: arguments, home: home, shouldCapture: shouldCapture))
     }
-    exit(ClaudeStatusLineBridge.run(arguments: arguments, home: home))
+    exit(ClaudeStatusLineBridge.run(arguments: arguments, home: home, shouldCapture: shouldCapture))
 }
 
 // The onboarding check must branch before the ordinary relay reads stdin. It
@@ -54,30 +54,10 @@ if arguments.first == "self-test" {
     exit(status)
 }
 
-let explicitProvider = flagValue("--provider", in: arguments)
-let provider = explicitProvider ?? HookEventMapper.provider
-
-// Clients whose hook payload carries no event name (Antigravity) state it on
-// the installed hook command instead. An unknown value is ignored downstream.
-let declaredHookEvent = flagValue("--hook-event", in: arguments)
-
-// One end-to-end budget, identical to the compatibility path in `aism relay`.
-let budget = MonotonicDeadline(budget: 0.9)
-let input = RelayInputReader.read(
-    maxBytes: 1_048_576,
-    deadline: MonotonicDeadline(
-        budget: budget.remaining(cappedTo: 0.25)))
-let status = Relay.run(
-    input: input,
+let status = Relay.runHook(
     socketPath: socketPath,
-    provider: provider,
-    eventID: UUID().uuidString,
-    observedAt: Date(),
-    enrichment: ProcessInspector.current(),
-    budget: budget,
-    spool: EventSpool.Config.besideSocket(socketPath),
-    declaredHookEvent: declaredHookEvent,
-    providerExplicitlySpecified: explicitProvider != nil)
+    explicitProvider: flagValue("--provider", in: arguments),
+    declaredHookEvent: flagValue("--hook-event", in: arguments))
 if arguments.contains("--codex-hook-response") {
     HookStdio.write("{}\n")
 }

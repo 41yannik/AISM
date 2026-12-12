@@ -1,4 +1,4 @@
-# Aktuelle technische Baseline (Quellstand 2026-12-04, Doku-Stand 2026-12-04)
+# Aktuelle technische Baseline (Quellstand 2026-12-12, Doku-Stand 2026-12-12)
 
 Dieses Dokument trennt zwei Stände, die nicht gleichgesetzt werden dürfen:
 den aktuell automatisiert geprüften Quellstand und das zuletzt vollständig
@@ -6,6 +6,14 @@ gebaute Paket. Historische Abnahmeprotokolle behalten ihre eigenen Revisionen
 und Messwerte.
 
 ## Aktueller Quellstand
+
+### v0.1.1 pre-release, build 3 (2026-12-12)
+
+The relay checks for a running host before reading session events. Routine
+updates share a 30-second write window. Critical transitions retain the
+250 ms window. See the [performance report](performance-2026-12-12.md)
+for test conditions and delivery limits. Synthetic account tests cover
+profile routing. Further sign-ins for Claude, Codex and Grok remain gated.
 
 ### Launch-Vorbereitung, Update-Check und Website (2026-12-04)
 
@@ -366,7 +374,9 @@ not a frozen public release candidate. Real provider/host, keyboard/VoiceOver,
 performance/platform and distribution gates remain open; see the
 go-live matrix.
 
-- Paket-Fingerprint: `4ed9560f53758c33e62b4bcf355a4dfc077c0af6a59726696e41c7ac0f828ebf`
+- Paket-Fingerprint: `50d6d360f610e0fc7167cff9c521d8b85a92f3d4087046ac4ce3861e2b6423a1`
+  (v0.1.1 build 3, public source tree).
+- Previous Paket-Fingerprint `4ed9560f53758c33e62b4bcf355a4dfc077c0af6a59726696e41c7ac0f828ebf`
   (Public MIT OSS export on `main` after Semgrep SAST triage annotations in `AppDelegate.swift` and `UpdateCheckClient.swift`, `XCTUnwrap` test hardening, and adding `Stilbook/AISM-App-Icon.png` for DMG packaging; source content only.)
 - Previous Paket-Fingerprint `0a2a9ac0c4e6f9737c0f485c562e6b28f7c6f3a7c544e2a89a34a727fa3ad3c6`
   (Public MIT OSS export on `main`: `LicensingKit` retired, website v0.1.0 Build 2 signed manifest and verification tests, host migration to `aisessionmonitor.yannik-h-huber.de`, English OSS website and doc cleanup; source content only.)
@@ -828,13 +838,16 @@ expected failures. Neither run accepted the known unmet contracts.
   multi-provider):
   **bestanden**
 
-### Current verification, 2026-12-04
+### Current verification, 2026-12-12
 
 - Compilerwarnungen im aktuellen Buildlauf: **0**
-- Automatisierte Tests: **3923**
+- Automatisierte Tests: **3933**
 - Fehler: **0**
 - Übersprünge im normalen Lauf: höchstens **40**
-- Run basis: `scripts/lint-swift.sh --full` (exit 0), full `swift build
+- The full lint, build and test gate passed on 2026-12-12 with zero
+  warnings. The 23 XCTest bundles reported 3,933 cases, including 40 skips
+  and zero failures. The default suite includes the routine write replay.
+- Earlier run: `scripts/lint-swift.sh --full` (exit 0), full `swift build
   --build-tests` (0 warnings, exit 0) and full isolated `swift test` (exit 0)
   on 2026-12-04 on `feat/v0.1-public-beta-readiness` (`785fe321`, Apple silicon,
   Xcode toolchain): **3923** executed tests across 24 XCTest bundles, **40**

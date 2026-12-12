@@ -16,7 +16,7 @@ Pfade als `Testtarget/Datei.Testmethode`; vollständig unter
 
 | CLI-/IPC-Pfad | Erfolgsfall | Fehlerfall |
 | --- | --- | --- |
-| `aism relay` (Relay-Eintritt, offline Spool, exakte Codex-Antwort) | `AISMCLITests/CLIEndToEndTests.testOfflineRelayIsFastSilentAndExitsZero` | `AISMCLITests/CLIEndToEndTests.testEventFiredWhileOfflineSurvivesUntilServeStarts` |
+| `aism relay` (offline suppression, restart and exact Codex response) | `AISMCLITests/CLIEndToEndTests.testOfflineRelayIsFastSilentAndExitsZero` | `AISMCLITests/CLIEndToEndTests.testQuitDiscardsHooksWithAStaleSocketAndRestartReceivesImmediately` |
 | `aism emit` (explizite Emit-Grenze) | `AISMCLITests/CLIEndToEndTests.testExplicitProviderEventsFlowForAllRequestedVendors` | `AISMCLITests/CLIEndToEndTests.testLaunchRejectsUnsupportedProviderWithoutSideEffects` |
 | `aism doctor` (read-only Selbstprüfung, schreibt nichts) | `AISMCLITests/CLIEndToEndTests.testDoctorPassesWithServeRunningAndFailsAfterItStops`, `AISMCLITests/CLIEndToEndTests.testDoctorReportsPendingConsentAndOptOutAsDecisionsNotFaults` | `AISMCLITests/CLIEndToEndTests.testDoctorOfflineFailsWithTypedReasonsAndWritesNothing`, `AISMCLITests/CLIEndToEndTests.testDoctorReportsAnUnreadableStateAndExitsOne` |
 | `aism help` (deckt jeden dokumentierten Befehl) | `AISMCLITests/CLIEndToEndTests.testHelpExitsZeroAndListsEveryDocumentedCommand` | `AISMCLITests/CLIEndToEndTests.testUnknownCommandExitsNonZero` |

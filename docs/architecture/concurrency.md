@@ -38,7 +38,7 @@ The only things that cross a boundary are **`Sendable` value types** — `Sessio
 
 ## Ordering: a single ingestion lane
 
-Every accepted socket envelope enters the bounded `IngestionQueue`. One long-lived consumer drains that queue and calls `SessionStore.apply`, so equal-timestamp FIFO semantics are stable. Valid events beyond the processing budget are deferred into the same owner-only spool used for offline delivery; diagnostics distinguish deferred, invalid and genuine capacity loss. The reducer additionally rejects strictly older hook evidence, which protects state from delayed upstream delivery; it complements the ordered local lane instead of replacing it.
+Every accepted socket envelope enters the bounded `IngestionQueue`. One long-lived consumer drains that queue and calls `SessionStore.apply`, so equal-timestamp FIFO semantics are stable. Valid events beyond the processing budget are deferred into the running host’s owner-only overflow spool; diagnostics distinguish deferred, invalid and genuine capacity loss. The reducer additionally rejects strictly older hook evidence, which protects state from delayed upstream delivery; it complements the ordered local lane instead of replacing it.
 
 ## AX responsiveness and stale-result prevention
 
@@ -55,9 +55,9 @@ ms deadlines.
 ## Write-behind and ordered shutdown
 
 The store publishes memory immediately and uses two-tier write-behind
-coalescing: 3.0 s for routine updates (heartbeats, tool-activity bursts) and
+coalescing: 30 s for routine updates (heartbeats, tool-activity bursts) and
 0.25 s for critical transitions (session creation/end, activity, liveness, or
-attention changes). A hard process kill can lose at most 3.0 s of routine
+attention changes). A hard process kill can lose at most 30 s of routine
 freshness (0.25 s for critical transitions), and startup marks all recovered
 live sessions stale anyway. `flush()` targets the mutation revision visible at
 entry and shares any in-flight write. Persistent failures use bounded

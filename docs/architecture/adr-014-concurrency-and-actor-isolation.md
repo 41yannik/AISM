@@ -32,10 +32,10 @@ updates or trap on a non-main callback thread.
    consumer, not a per-event `Task { @MainActor in … }`.
 7. `MainActor.assumeIsolated` is used at exactly six verified main-thread
    callback sites, each checked to run on the main thread/queue.
-8. Persistence is two-tier write-behind (3.0 s routine coalescing, upgraded to
+8. Persistence is two-tier write-behind (30 s routine coalescing, upgraded to
    0.25 s for critical transitions such as session creation/end, activity,
    liveness, or attention changes) with a shared in-flight flush and bounded
-   exponential backoff; a hard kill can lose at most 3.0 s of routine freshness
+   exponential backoff; a hard kill can lose at most 30 s of routine freshness
    (0.25 s for critical transitions) and startup marks recovered live sessions
    stale. Shutdown is one idempotent sequence: close listener → drain ingestion
    → cancel pumps/local sources/spool → flush → release the writer lock.

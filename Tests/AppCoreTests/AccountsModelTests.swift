@@ -4018,6 +4018,159 @@ extension AccountsModelTests {
             ["grok@2"])
     }
 
+    func testClaudeAccountRootsStayIsolatedAcrossRefreshRelaunchAndRemoval() async throws {
+        try await checkAccountRootIsolation(
+            provider: "claude", variable: "CLAUDE_CONFIG_DIR",
+            statusArguments: ["auth", "status"], logoutArguments: ["auth", "logout"],
+            signedOut: (1, #"{"loggedIn":false}"#, ""),
+            primaryOutput: #"{"loggedIn":true,"subscriptionType":"pro"}"#,
+            secondaryOutput: #"{"loggedIn":true,"subscriptionType":"max"}"#,
+            primaryState: .signedIn(plan: "Pro"), secondaryState: .signedIn(plan: "Max"))
+    }
+
+    func testCodexAccountRootsStayIsolatedAcrossRefreshRelaunchAndRemoval() async throws {
+        try await checkAccountRootIsolation(
+            provider: "codex", variable: "CODEX_HOME",
+            statusArguments: ["login", "status"], logoutArguments: ["logout"],
+            signedOut: (1, "", "Not logged in"),
+            primaryOutput: "Logged in using ChatGPT", secondaryOutput: "Logged in using an API key",
+            primaryState: .signedIn(plan: "ChatGPT"), secondaryState: .signedIn(plan: "API-Schlüssel"))
+    }
+
+    func testGrokAccountRootsStayIsolatedAcrossRefreshRelaunchAndRemoval() async throws {
+        try await checkAccountRootIsolation(
+            provider: "grok", variable: "GROK_HOME",
+            statusArguments: nil, logoutArguments: ["logout"], signedOut: nil,
+            primaryOutput: "primary fixture", secondaryOutput: "secondary fixture",
+            primaryState: .credentialFound, secondaryState: .credentialFound)
+    }
+
+    private func checkAccountRootIsolation(
+        provider: String, variable: String, statusArguments: [String]?, logoutArguments: [String],
+        signedOut: AccountsModel.Environment.StatusResult?, primaryOutput: String, secondaryOutput: String,
+        primaryState: AccountSignInState, secondaryState: AccountSignInState
+    ) async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aism-account-roots-\(UUID().uuidString)")
+        let home = directory.appendingPathComponent("home")
+        let primaryRoot = home.appendingPathComponent(".\(provider)")
+        try FileManager.default.createDirectory(at: primaryRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let preferences = directory.appendingPathComponent("prefs.plist")
+        let secrets = InMemorySecretStore()
+        let transport = FixedTransport()
+        let executable = "/fixtures/bin/\(provider)"
+        var secondaryPaths: Set<String> = []
+        func fixture(at root: URL) -> URL { root.appendingPathComponent("auth.json") }
+        func status(path: String, arguments: [String], root: URL) -> AccountsModel.Environment.StatusResult? {
+            XCTAssertEqual(path, executable)
+            XCTAssertEqual(arguments, statusArguments)
+            guard let output = try? String(contentsOf: fixture(at: root), encoding: .utf8) else { return signedOut }
+            return provider == "codex" ? (0, "", output) : (0, output, "")
+        }
+        func makeModel() -> AccountsModel {
+            AccountsModel(
+                environment: .init(
+                    secrets: secrets,
+                    fetcher: AccountBalanceFetcher(transport: transport),
+                    executablePath: { $0 == provider ? executable : nil },
+                    runStatus: { status(path: $0, arguments: $1, root: primaryRoot) },
+                    homeFileExists: { FileManager.default.fileExists(atPath: home.appendingPathComponent($0).path) },
+                    claudeSnapshot: { nil },
+                    codexWindows: { nil },
+                    runLogin: { _, _, _, _ in .launchFailed },
+                    runLogout: { _, _, _ in
+                        XCTFail("Secondary logout used the primary runner")
+                        return .launchFailed
+                    },
+                    settingsStore: SettingsStore(backing: PlistFileKeyValueStore(url: preferences)),
+                    managedRootsApplicationSupport: directory,
+                    providerHomePath: home.path,
+                    tokenSeparationVerifiedProviders: [provider],
+                    runStatusWithEnvironment: { path, arguments, overlay in
+                        guard let root = overlay[variable], secondaryPaths.contains(root), overlay.count == 1 else {
+                            XCTFail("Invalid status root overlay: \(overlay)")
+                            return nil
+                        }
+                        return status(path: path, arguments: arguments, root: URL(fileURLWithPath: root))
+                    },
+                    runLogoutWithEnvironment: { path, arguments, command, overlay in
+                        XCTAssertEqual(path, executable)
+                        XCTAssertEqual(command, provider)
+                        XCTAssertEqual(arguments, logoutArguments)
+                        guard let root = overlay[variable], secondaryPaths.contains(root), overlay.count == 1 else {
+                            XCTFail("Invalid logout root overlay: \(overlay)")
+                            return .launchFailed
+                        }
+                        do {
+                            try FileManager.default.removeItem(at: fixture(at: URL(fileURLWithPath: root)))
+                            return .exited(0)
+                        } catch {
+                            XCTFail("Could not remove logout fixture: \(error)")
+                            return .launchFailed
+                        }
+                    }))
+        }
+
+        try primaryOutput.write(to: fixture(at: primaryRoot), atomically: true, encoding: .utf8)
+        let model = makeModel()
+        let secondary = try XCTUnwrap(model.addAccountInstance(provider: provider, label: "Secondary"))
+        let sibling = try XCTUnwrap(model.addAccountInstance(provider: provider, label: "Sibling"))
+        XCTAssertEqual(model.instances(of: provider).map(\.id), [provider, "\(provider)@2", "\(provider)@3"])
+        let secondaryRoot = URL(fileURLWithPath: try XCTUnwrap(secondary.rootPath))
+        let siblingRoot = URL(fileURLWithPath: try XCTUnwrap(sibling.rootPath))
+        secondaryPaths = [secondaryRoot.path, siblingRoot.path]
+        XCTAssertEqual(secondaryPaths.count, 2)
+        XCTAssertFalse(secondaryPaths.contains(primaryRoot.path))
+        try primaryOutput.write(to: fixture(at: siblingRoot), atomically: true, encoding: .utf8)
+
+        await model.performRefresh(force: true)
+        XCTAssertEqual(model.account(id: provider)?.cliSignIn, primaryState)
+        XCTAssertEqual(model.account(id: secondary.id)?.cliSignIn, .signedOut)
+        XCTAssertEqual(model.account(id: secondary.id)?.quota, .notConnected)
+        XCTAssertEqual(model.account(id: sibling.id)?.cliSignIn, primaryState)
+
+        try secondaryOutput.write(to: fixture(at: secondaryRoot), atomically: true, encoding: .utf8)
+        await model.performRefresh(force: true)
+        XCTAssertEqual(model.account(id: secondary.id)?.cliSignIn, secondaryState)
+
+        let reopened = makeModel()
+        XCTAssertEqual(reopened.instances(of: provider).map(\.id), [provider, secondary.id, sibling.id])
+        XCTAssertEqual(reopened.account(id: secondary.id)?.rootPath, secondaryRoot.path)
+        XCTAssertEqual(reopened.account(id: sibling.id)?.rootPath, siblingRoot.path)
+        await reopened.performRefresh(force: true)
+        XCTAssertEqual(reopened.account(id: provider)?.cliSignIn, primaryState)
+        XCTAssertEqual(reopened.account(id: secondary.id)?.cliSignIn, secondaryState)
+        XCTAssertEqual(reopened.account(id: sibling.id)?.cliSignIn, primaryState)
+
+        XCTAssertTrue(reopened.canSignOut(secondary.id))
+        reopened.startCLISignOut(secondary.id)
+        XCTAssertTrue(reopened.signingOut.contains(secondary.id))
+        await waitUntil { reopened.actionMessage(for: secondary.id) == "\(secondary.displayName): abgemeldet." }
+        await reopened.performRefresh(force: true)
+        XCTAssertEqual(reopened.account(id: secondary.id)?.cliSignIn, .signedOut)
+        XCTAssertEqual(reopened.account(id: provider)?.cliSignIn, primaryState)
+        XCTAssertEqual(reopened.account(id: sibling.id)?.cliSignIn, primaryState)
+
+        for id in [provider, secondary.id, sibling.id] {
+            try secrets.setSecret("fixture-\(id)", for: "\(id)#key")
+        }
+        XCTAssertTrue(reopened.removeAccountInstance(id: secondary.id, removeManagedRoot: true))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: secondaryRoot.path))
+        XCTAssertEqual(secrets.read("\(secondary.id)#key", policy: .noninteractive), .missing)
+
+        let afterRemoval = makeModel()
+        await afterRemoval.performRefresh(force: true)
+        XCTAssertEqual(afterRemoval.instances(of: provider).map(\.id), [provider, sibling.id])
+        for (id, root) in [(provider, primaryRoot), (sibling.id, siblingRoot)] {
+            XCTAssertEqual(try String(contentsOf: fixture(at: root), encoding: .utf8), primaryOutput)
+            XCTAssertEqual(afterRemoval.account(id: id)?.cliSignIn, primaryState)
+            XCTAssertEqual(secrets.read("\(id)#key", policy: .noninteractive), .value("fixture-\(id)"))
+        }
+        XCTAssertEqual(transport.calls, 0)
+    }
+
     /// Review follow-up (P8b entry condition): a sign-in root provider offers
     /// no further account until its token separation is recorded as verified,
     /// and a removed account's number (and root, and sign-in) is never handed
@@ -4052,6 +4205,17 @@ extension AccountsModelTests {
         XCTAssertFalse(gated.canAddInstance(to: claude))
         XCTAssertTrue(gated.canAddInstance(to: qwen), "a key-only provider has no token to separate")
         XCTAssertNil(gated.addAccountInstance(provider: "claude", label: "Arbeit"))
+
+        // A successful client check must never unlock another provider.
+        let providers = ["claude", "codex", "grok"]
+        for verified in providers {
+            let model = makeModel(verified: [verified])
+            for provider in providers {
+                let descriptor = try XCTUnwrap(UsageAccountCatalog.descriptor(id: provider))
+                XCTAssertFalse(gated.canAddInstance(to: descriptor))
+                XCTAssertEqual(model.canAddInstance(to: descriptor), provider == verified)
+            }
+        }
 
         let open = makeModel(verified: ["claude"])
         let first = try XCTUnwrap(open.addAccountInstance(provider: "claude", label: "Arbeit"))
