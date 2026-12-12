@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// The Claude Code status-line bridge, shared by `aism statusline` and
@@ -66,19 +67,22 @@ public enum ClaudeStatusLineBridge {
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-lc", foreign]
         let stdinPipe = input.map { _ in Pipe() }
+        let writer = stdinPipe?.fileHandleForWriting
+        let canWrite = writer.map { fcntl($0.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 } ?? false
         process.standardInput = stdinPipe.map { $0 as Any } ?? FileHandle.standardInput
         process.standardOutput = FileHandle.standardOutput
         process.standardError = FileHandle.standardError
         do {
             try process.run()
-            if let input, let writer = stdinPipe?.fileHandleForWriting {
-                try writer.write(contentsOf: input)
-                try writer.close()
-            }
-            process.waitUntilExit()
         } catch {
-            // The user's command can exit before it reads stdin.
+            return 0
         }
+        // The wrapped command may close stdin while it still has output to write.
+        if let writer {
+            if canWrite, let input { try? writer.write(contentsOf: input) }
+            try? writer.close()
+        }
+        process.waitUntilExit()
         return 0
     }
 

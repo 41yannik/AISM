@@ -990,9 +990,17 @@ final class SessionStoreTests: XCTestCase {
             criticalFlushInterval: 0.03,
             now: { self.base })
 
+        func waitForPersistence() async throws {
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: .seconds(2))
+            while clock.now < deadline, await store.hasUnwrittenChanges {
+                try await Task.sleep(for: .milliseconds(10), clock: clock)
+            }
+        }
+
         // New session is a critical transition: lands on the fast window.
         await store.apply(hookEvent(.userPromptSubmit, at: 0, id: "start-1"))
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await waitForPersistence()
         XCTAssertEqual(counting.saves, 1)
         let unwrittenAfterStart = await store.hasUnwrittenChanges
         XCTAssertFalse(unwrittenAfterStart)
@@ -1013,7 +1021,7 @@ final class SessionStoreTests: XCTestCase {
         // Critical transition (working -> turnFinished, attention -> unseen)
         // upgrades the pending 10 s routine timer to the fast critical window.
         await store.apply(hookEvent(.stop(windowFocused: false), at: 11, id: "critical-stop"))
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await waitForPersistence()
         XCTAssertEqual(counting.saves, 2)
         let unwrittenAfterCritical = await store.hasUnwrittenChanges
         XCTAssertFalse(unwrittenAfterCritical)

@@ -110,8 +110,7 @@ public final class RunningServer: @unchecked Sendable {
             // Then prevent periodic/local producers from adding more work and
             // wait for all already-running pump tasks.
             await pumps.stopAndWait()
-            await SpoolDrainer.drain(config: spool, apply: { await store.apply($0) })
-            switch await store.flush() {
+            switch await SpoolDrainer.drainForShutdown(config: spool, store: store) {
             case .written(let revision),
                 .supersededByDeletion(let revision):
                 return .clean(persistedRevision: revision)

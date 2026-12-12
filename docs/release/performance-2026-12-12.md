@@ -52,7 +52,12 @@ pool or a quit between a successful probe and delivery can lose an event.
 The helper must not persist a fallback copy. The running host still queues
 accepted overflow. Older helpers can leave legacy queues for startup recovery.
 
-Before shipping, exercise a real provider session across quit and relaunch,
+Regression tests cover failed shutdown saves and early pipe closure. If the
+final save fails, the host keeps the claimed overflow for recovery on restart.
+A successful save removes only the claimed batch. The status-line helper waits
+for a wrapped command to finish even if the command closes its input early.
+
+Before a stable release, exercise a real provider session across quit and relaunch,
 including custom socket installations, and compare long-running CPU and
 write volume at representative session counts. Keep multi-account enablement
 behind [per-client isolation checks](../architecture/b1-account-root-isolation-2026-10.md).

@@ -374,7 +374,7 @@ not a frozen public release candidate. Real provider/host, keyboard/VoiceOver,
 performance/platform and distribution gates remain open; see the
 go-live matrix.
 
-- Paket-Fingerprint: `4a042f1df8424b00637c6878ebb1dbb2e81d09af6feaa166cfa3eb585267687c`
+- Paket-Fingerprint: `50d6d360f610e0fc7167cff9c521d8b85a92f3d4087046ac4ce3861e2b6423a1`
   (v0.1.1 build 3, public source tree).
 - Previous Paket-Fingerprint `4ed9560f53758c33e62b4bcf355a4dfc077c0af6a59726696e41c7ac0f828ebf`
   (Public MIT OSS export on `main` after Semgrep SAST triage annotations in `AppDelegate.swift` and `UpdateCheckClient.swift`, `XCTUnwrap` test hardening, and adding `Stilbook/AISM-App-Icon.png` for DMG packaging; source content only.)
@@ -841,11 +841,11 @@ expected failures. Neither run accepted the known unmet contracts.
 ### Current verification, 2026-12-12
 
 - Compilerwarnungen im aktuellen Buildlauf: **0**
-- Automatisierte Tests: **3930**
+- Automatisierte Tests: **3933**
 - Fehler: **0**
 - Übersprünge im normalen Lauf: höchstens **40**
 - The full lint, build and test gate passed on 2026-12-12 with zero
-  warnings. The 23 XCTest bundles reported 3,930 cases, including 40 skips
+  warnings. The 23 XCTest bundles reported 3,933 cases, including 40 skips
   and zero failures. The default suite includes the routine write replay.
 - Earlier run: `scripts/lint-swift.sh --full` (exit 0), full `swift build
   --build-tests` (0 warnings, exit 0) and full isolated `swift test` (exit 0)

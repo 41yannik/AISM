@@ -2,6 +2,7 @@ import Foundation
 import DomainCore
 import HookContract
 import RelayKit
+import SessionStoreKit
 
 /// Replays deferred hook events, including overflow recovered after a crash.
 ///
@@ -33,7 +34,33 @@ public enum SpoolDrainer {
         apply: (SessionEvent) async -> Void,
         now: @Sendable () -> Date = { Date() }
     ) async -> Result {
-        guard var data = EventSpool.claimForDraining(config) else { return Result() }
+        guard let result = await replay(config: config, apply: apply, now: now)
+        else { return Result() }
+        EventSpool.finishDraining(config)
+        return result
+    }
+
+    /// Once ingress and the pumps have stopped, persist the replay before
+    /// acknowledging its claim. A failed flush leaves the claim for startup
+    /// recovery. A later append goes to the separate, unclaimed spool path.
+    static func drainForShutdown(config: EventSpool.Config, store: SessionStore) async -> FlushResult {
+        let replayed = await replay(config: config, apply: { await store.apply($0) }, now: { Date() })
+        let flush = await store.flush()
+        switch flush {
+        case .written, .supersededByDeletion:
+            if replayed != nil { EventSpool.finishDraining(config) }
+        case .failed:
+            break
+        }
+        return flush
+    }
+
+    private static func replay(
+        config: EventSpool.Config,
+        apply: (SessionEvent) async -> Void,
+        now: @Sendable () -> Date
+    ) async -> Result? {
+        guard var data = EventSpool.claimForDraining(config) else { return nil }
 
         var result = Result()
         if data.count > config.maxBytes {
@@ -55,7 +82,6 @@ public enum SpoolDrainer {
             result.applied += 1
         }
 
-        EventSpool.finishDraining(config)
         return result
     }
 }

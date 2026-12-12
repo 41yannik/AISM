@@ -11,8 +11,19 @@ final class SpoolDrainerTests: XCTestCase {
     final class MemoryStore: StatePersisting, @unchecked Sendable {
         private let lock = NSLock()
         private var stored: MonitorState?
+        private let willSave: @Sendable () -> Void
+
+        init(willSave: @escaping @Sendable () -> Void = {}) {
+            self.willSave = willSave
+        }
+
         func loadForWriter() -> MonitorState? { lock.lock(); defer { lock.unlock() }; return stored }
-        func save(_ state: MonitorState) throws { lock.lock(); stored = state; lock.unlock() }
+        func save(_ state: MonitorState) throws {
+            willSave()
+            lock.lock()
+            stored = state
+            lock.unlock()
+        }
     }
 
     var directory: URL!
@@ -143,6 +154,32 @@ final class SpoolDrainerTests: XCTestCase {
         let result = await SpoolDrainer.drain(config: tiny, apply: { _ in }, now: { self.base })
         XCTAssertTrue(result.truncated)
         XCTAssertLessThan(result.applied, 3)
+    }
+
+    func testShutdownAcknowledgesOnlyTheClaimAfterFlushing() async throws {
+        let config = try XCTUnwrap(self.config)
+        let drainingURL = URL(fileURLWithPath: config.url.path + ".draining")
+        let arriving = try wireLine("UserPromptSubmit", session: "arriving")
+        spool([try wireLine("UserPromptSubmit")])
+        let store = SessionStore(
+            persistence: MemoryStore {
+                XCTAssertTrue(FileManager.default.fileExists(atPath: drainingURL.path))
+                XCTAssertTrue(
+                    EventSpool.append(
+                        arriving, config: config, deadline: MonotonicDeadline(budget: 1)))
+            },
+            flushInterval: 600, now: { self.base })
+
+        let flush = await SpoolDrainer.drainForShutdown(config: config, store: store)
+        XCTAssertEqual(flush, .written(revision: 1))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: drainingURL.path))
+        XCTAssertEqual(try Data(contentsOf: config.url), arriving + Data([0x0A]))
+
+        let later = await SpoolDrainer.drain(config: config, apply: { await store.apply($0) })
+        XCTAssertEqual(later.applied, 1)
+        let snapshot = await store.snapshot()
+        XCTAssertEqual(snapshot.appliedSequence, 2)
+        XCTAssertNotNil(snapshot.sessions["claude-code#arriving"])
     }
 
     func testDrainRecoversAnOrphanedDrainingFile() async throws {
