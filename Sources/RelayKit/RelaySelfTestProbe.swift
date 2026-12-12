@@ -1,12 +1,9 @@
 import Darwin
 import Foundation
-import RelayKit
 
-/// Content-free health probe used by the onboarding wizard. This executable
-/// intentionally does not link the receiver stack: provider hooks launch it
-/// for every event, so the small wire client stays local to the relay target.
-enum RelaySelfTestProbe {
-    enum Failure: String, Error, CaseIterable {
+/// Content-free health probe for relay invocations and the onboarding wizard.
+public enum RelaySelfTestProbe {
+    public enum Failure: String, Error, CaseIterable {
         case socketCreationFailed = "socket_creation_failed"
         case socketPathTooLong = "socket_path_too_long"
         case connectionFailed = "connection_failed"
@@ -25,12 +22,49 @@ enum RelaySelfTestProbe {
 
     private static let maximumResponseBytes = 1_024
 
-    static func run(
+    /// Checks the listener without reading hook input or sending an event.
+    public static func isListening(socketPath: String, budget: TimeInterval = 0.05) -> Bool {
+        guard budget > 0 else { return false }
+        if case .success = run(socketPath: socketPath, nonce: UUID().uuidString, budget: budget) {
+            return true
+        }
+        return false
+    }
+
+    public static func run(
         socketPath: String,
         nonce: String,
         budget: TimeInterval
     ) -> Result<String, Failure> {
-        guard !nonce.isEmpty,
+        exchange(socketPath: socketPath, nonce: nonce, budget: budget) { _ in nonce }
+    }
+
+    static func listenerProcess(socketPath: String) -> ListenerProcess? {
+        let response = exchange(socketPath: socketPath, nonce: UUID().uuidString, budget: 0.05) { fd -> ListenerProcess? in
+            var pid: pid_t = 0
+            var length = socklen_t(MemoryLayout<pid_t>.size)
+            guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0,
+                pid > 0, let start = ProcessInspector.startTimeMicros(of: pid)
+            else { return nil }
+            return ListenerProcess(pid: pid, start: start)
+        }
+        return try? response.get()
+    }
+
+    struct ListenerProcess {
+        let pid: pid_t
+        let start: Int64
+
+        var isAlive: Bool { ProcessInspector.startTimeMicros(of: pid) == start }
+    }
+
+    private static func exchange<ResponseValue>(
+        socketPath: String,
+        nonce: String,
+        budget: TimeInterval,
+        onConnect: (Int32) -> ResponseValue
+    ) -> Result<ResponseValue, Failure> {
+        guard budget > 0, !nonce.isEmpty,
             let request = try? JSONSerialization.data(
                 withJSONObject: ["type": "healthProbe", "nonce": nonce],
                 options: [.sortedKeys])
@@ -45,12 +79,16 @@ enum RelaySelfTestProbe {
             descriptor, SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
             socklen_t(MemoryLayout<Int32>.size))
         let flags = fcntl(descriptor, F_GETFL, 0)
-        _ = fcntl(descriptor, F_SETFL, flags | O_NONBLOCK)
-        let deadline = MonotonicDeadline(budget: max(0.05, budget))
+        guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
+            return .failure(.socketCreationFailed)
+        }
+        let deadline = MonotonicDeadline(budget: budget)
 
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
-        guard socketPath.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
+        guard !socketPath.utf8.contains(0),
+            socketPath.utf8.count < MemoryLayout.size(ofValue: address.sun_path)
+        else {
             return .failure(.socketPathTooLong)
         }
         withUnsafeMutableBytes(of: &address.sun_path) { target in
@@ -73,11 +111,17 @@ enum RelaySelfTestProbe {
             }
             var socketError: Int32 = 0
             var socketErrorSize = socklen_t(MemoryLayout<Int32>.size)
-            getsockopt(
-                descriptor, SOL_SOCKET, SO_ERROR, &socketError, &socketErrorSize)
-            guard socketError == 0 else { return .failure(.connectionFailed) }
+            guard
+                getsockopt(
+                    descriptor, SOL_SOCKET, SO_ERROR, &socketError, &socketErrorSize) == 0,
+                socketError == 0
+            else { return .failure(.connectionFailed) }
         }
 
+        // The server can close immediately after its reply. Darwin then
+        // rejects LOCAL_PEERPID with ENOTCONN. Capture the connected peer
+        // now and expose it only after the nonce check succeeds.
+        let connectedPeer = onConnect(descriptor)
         var payload = request
         payload.append(0x0A)
         let wroteRequest = payload.withUnsafeBytes { bytes -> Bool in
@@ -137,7 +181,7 @@ enum RelaySelfTestProbe {
             decoded.ok
         else { return .failure(.invalidResponse) }
         guard decoded.nonce == nonce else { return .failure(.nonceMismatch) }
-        return .success(decoded.nonce)
+        return .success(connectedPeer)
     }
 
     private static func wait(

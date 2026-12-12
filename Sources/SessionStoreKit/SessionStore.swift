@@ -45,7 +45,7 @@ public actor SessionStore {
     /// transitions (session creation/end, activity, liveness, or attention
     /// changes) flush on `defaultCriticalFlushInterval`, and every orderly exit
     /// calls `flush()`.
-    public static let defaultFlushInterval: TimeInterval = 3.0
+    public static let defaultFlushInterval: TimeInterval = 30.0
     public static let defaultCriticalFlushInterval: TimeInterval = 0.25
 
     private var state: MonitorState

@@ -46,7 +46,7 @@ public enum ProcessInspector {
 ## How it fits in
 
 Packaged hooks invoke the sibling `aism-relay` executable. It links only
-RelayKit and HookContract, preserving the same wire/spool contract without
+RelayKit and HookContract, preserving the wire contract without
 AppKit or SwiftUI startup cost. [cli-aism.md](cli-aism.md)'s `aism relay`
 remains compatible for one transition version and is used automatically when
 the sibling helper is unavailable.
@@ -54,7 +54,7 @@ the sibling helper is unavailable.
 ## Invariants & gotchas
 
 - **Never blocks the client indefinitely.** Stdin, connect and write are bounded; offline returns in well under a second. Silent-pipe, size-cap, offline and AppKit-linked tests verify the contract.
-- **Always exits 0 and spools offline.** A failed send never breaks the calling client; the allowlisted wire line is appended to the owner-only bounded spool for later drain.
+- **Quit stops collection.** Provider clients may still invoke their installed helper. The helper checks the local listener before reading a session event. When the check fails it returns the provider’s required neutral response and exits successfully. A failed send leaves no offline queue. Only the running host can defer accepted events to its bounded overflow file.
 - **Codex response mode is exact and separate.** The executable layer prints
   exactly `{}` plus one newline when `--codex-hook-response` is present,
   regardless of online/offline delivery. RelayKit itself still returns only an

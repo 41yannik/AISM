@@ -7,6 +7,34 @@ import HookContract
 /// second even when the app is not running. It must never block Claude Code.
 public enum Relay {
 
+    /// Replies to the provider while the monitor is closed without consuming
+    /// stdin, inspecting the hook process or touching the session store.
+    public static func runHook(
+        socketPath: String,
+        explicitProvider: String?,
+        declaredHookEvent: String?
+    ) -> Int32 {
+        let provider = explicitProvider ?? HookEventMapper.provider
+        let budget = MonotonicDeadline(budget: 0.9)
+        guard
+            RelaySelfTestProbe.isListening(
+                socketPath: socketPath, budget: budget.remaining(cappedTo: 0.05))
+        else {
+            AntigravityHookResponse.emit(provider: provider, declaredHookEvent: declaredHookEvent)
+            return 0
+        }
+
+        let input = RelayInputReader.read(
+            maxBytes: 1_048_576,
+            deadline: MonotonicDeadline(budget: budget.remaining(cappedTo: 0.25)))
+        return run(
+            input: input, socketPath: socketPath, provider: provider,
+            eventID: UUID().uuidString, observedAt: Date(),
+            enrichment: ProcessInspector.current(), budget: budget,
+            declaredHookEvent: declaredHookEvent,
+            providerExplicitlySpecified: explicitProvider != nil)
+    }
+
     public static func run(
         input: Data,
         socketPath: String,
@@ -16,7 +44,6 @@ public enum Relay {
         enrichment: ProcessEnrichment = ProcessInspector.current(),
         locator: HostLocator = HostLocatorResolver.resolve(),
         deadline: TimeInterval = 1.0,
-        spool: EventSpool.Config? = nil,
         declaredHookEvent: String? = nil,
         providerExplicitlySpecified: Bool = false,
         antigravityOutput: FileHandle = .standardOutput
@@ -25,14 +52,11 @@ public enum Relay {
             input: input, socketPath: socketPath, provider: provider, eventID: eventID,
             observedAt: observedAt, enrichment: enrichment, locator: locator,
             budget: MonotonicDeadline(budget: deadline),
-            spool: spool ?? EventSpool.Config.besideSocket(socketPath),
             declaredHookEvent: declaredHookEvent,
             providerExplicitlySpecified: providerExplicitlySpecified,
             antigravityOutput: antigravityOutput)
     }
 
-    /// Deadline-carrying form: one budget spans send AND spool, so the worst
-    /// case is the promised total rather than the sum of two timeouts.
     public static func run(
         input: Data,
         socketPath: String,
@@ -42,7 +66,6 @@ public enum Relay {
         enrichment: ProcessEnrichment,
         locator: HostLocator = HostLocatorResolver.resolve(),
         budget: MonotonicDeadline,
-        spool: EventSpool.Config,
         declaredHookEvent: String? = nil,
         providerExplicitlySpecified: Bool = false,
         antigravityOutput: FileHandle = .standardOutput
@@ -84,13 +107,8 @@ public enum Relay {
         let encoder = JSONEncoder()
         guard var payload = try? encoder.encode(wire) else { return 0 }
         payload.append(0x0A)
-        // Reserve a slice of the budget for spooling, so an unreachable socket
-        // cannot consume everything and leave the fallback no time at all.
-        let sendBudget = max(0, budget.remaining - spool.appendBudget)
-        if SocketClient.send(payload, to: socketPath, deadline: sendBudget) {
+        if SocketClient.send(payload, to: socketPath, deadline: budget.remaining) {
             TimingLog.shared.record("relay-sent", id: wire.eventID)
-        } else {
-            _ = EventSpool.append(payload, config: spool, deadline: budget)
         }
         return 0
     }

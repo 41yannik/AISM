@@ -3,7 +3,7 @@ import DomainCore
 import HookContract
 import RelayKit
 
-/// Replays hook events that were spooled while no app was listening.
+/// Replays deferred hook events, including overflow recovered after a crash.
 ///
 /// Ordering is safe by construction: `observedAt` travels on the wire, so the
 /// reducer's late guards apply exactly as they would have live. A drained

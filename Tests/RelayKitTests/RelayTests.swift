@@ -16,21 +16,15 @@ final class RelayTests: XCTestCase {
     var socketPath: String!
     var store: SessionStore!
     var server: EventSocketServer!
-    var spoolDirectory: URL!
 
     override func setUpWithError() throws {
         socketPath = "/tmp/aism-relay-\(UUID().uuidString).sock"
         store = SessionStore(persistence: NullStore())
-        spoolDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("aism-relay-spool-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(
-            at: spoolDirectory, withIntermediateDirectories: true)
     }
 
     override func tearDownWithError() throws {
         server?.stop()
         server = nil
-        try? FileManager.default.removeItem(at: spoolDirectory)
     }
 
     /// Projects a stored record's activity for assertions (display form).
@@ -74,7 +68,7 @@ final class RelayTests: XCTestCase {
         try server.start()
         let code = Relay.run(
             input: hookJSON("UserPromptSubmit", extra: ["prompt": "SECRET-PROMPT"]),
-            socketPath: socketPath, spool: spoolConfig()
+            socketPath: socketPath
         )
         XCTAssertEqual(code, 0)
         await waitUntil("event did not arrive") {
@@ -85,8 +79,7 @@ final class RelayTests: XCTestCase {
     func testRelayWithoutServerExitsZeroWithinDeadline() {
         let start = Date()
         let code = Relay.run(
-            input: hookJSON("Stop"), socketPath: socketPath,
-            spool: spoolConfig())
+            input: hookJSON("Stop"), socketPath: socketPath)
         let elapsed = Date().timeIntervalSince(start)
         XCTAssertEqual(code, 0)
         XCTAssertLessThan(elapsed, 1.0, "offline relay must not block Claude Code")
@@ -94,62 +87,10 @@ final class RelayTests: XCTestCase {
 
     func testRelayWithGarbageInputExitsZero() {
         XCTAssertEqual(
-            Relay.run(input: Data("garbage".utf8), socketPath: socketPath, spool: spoolConfig()), 0)
+            Relay.run(input: Data("garbage".utf8), socketPath: socketPath), 0)
         XCTAssertFalse(
-            FileManager.default.fileExists(atPath: spoolConfig().url.path),
+            FileManager.default.fileExists(atPath: EventSpool.Config.besideSocket(socketPath).url.path),
             "unmappable input must not be spooled")
-    }
-
-    // MARK: Spool fallback
-
-    func spoolConfig() -> EventSpool.Config {
-        EventSpool.Config(url: spoolDirectory.appendingPathComponent("spool.ndjson"))
-    }
-
-    /// Without a running app the event used to be discarded. Semantic states
-    /// the transcript cannot reconstruct (a pending permission request) died
-    /// with it.
-    func testRelaySpoolsWhenSocketIsUnreachable() throws {
-        XCTAssertEqual(
-            Relay.run(
-                input: hookJSON("PermissionRequest"), socketPath: socketPath,
-                spool: spoolConfig()), 0)
-
-        let data = try XCTUnwrap(try? Data(contentsOf: spoolConfig().url))
-        let lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
-        XCTAssertEqual(lines.count, 1)
-        let wire = try JSONDecoder().decode(WireEvent.self, from: Data(lines[0]))
-        XCTAssertEqual(wire.hookEventName, "PermissionRequest")
-        XCTAssertEqual(wire.providerSessionID, "sess-relay")
-
-        let attributes = try FileManager.default.attributesOfItem(atPath: spoolConfig().url.path)
-        XCTAssertEqual(attributes[.posixPermissions] as? NSNumber, 0o600)
-    }
-
-    func testRelayDoesNotSpoolWhenDeliverySucceeds() async throws {
-        server = EventSocketServer(socketPath: socketPath, store: store)
-        try server.start()
-        XCTAssertEqual(
-            Relay.run(
-                input: hookJSON("UserPromptSubmit"), socketPath: socketPath,
-                spool: spoolConfig()), 0)
-        await waitUntil("event did not arrive") {
-            await self.activity(self.store.snapshot(), "claude-code#sess-relay") == .working
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolConfig().url.path))
-    }
-
-    /// The relay must return within its total budget even when stdin, socket
-    /// and spool all misbehave at once.
-    func testRelayStaysWithinBudgetWithDeadSocketAndUnwritableSpool() {
-        let unwritable = EventSpool.Config(
-            url: URL(fileURLWithPath: "/nonexistent-directory-\(UUID().uuidString)/spool.ndjson"))
-        let start = Date()
-        XCTAssertEqual(
-            Relay.run(
-                input: hookJSON("Stop"), socketPath: socketPath,
-                deadline: 0.65, spool: unwritable), 0)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.8)
     }
 
     func testRelayWithUnsupportedHookEventSendsNothingAndExitsZero() async throws {
@@ -157,14 +98,13 @@ final class RelayTests: XCTestCase {
         try server.start()
         XCTAssertEqual(
             Relay.run(
-                input: hookJSON("PreToolUse"), socketPath: socketPath,
-                spool: spoolConfig()), 0)
+                input: hookJSON("PreToolUse"), socketPath: socketPath), 0)
         // Supported event sent afterwards is the observable barrier; once it
         // lands, any wrongly forwarded PreToolUse would also be in the store.
         XCTAssertEqual(
             Relay.run(
                 input: hookJSON("Stop", sessionID: "barrier"),
-                socketPath: socketPath, spool: spoolConfig()), 0)
+                socketPath: socketPath), 0)
         await waitUntil("barrier event did not arrive") {
             await self.store.snapshot().sessions["claude-code#barrier"] != nil
         }
@@ -173,6 +113,73 @@ final class RelayTests: XCTestCase {
         XCTAssertNil(
             snapshot.sessions["claude-code#sess-relay"],
             "PreToolUse must not create a session")
+    }
+
+    func testUnqualifiedForeignHookIsDroppedButNestedClaudeDelivers() async throws {
+        server = EventSocketServer(socketPath: socketPath, store: store)
+        try server.start()
+        XCTAssertEqual(
+            Relay.run(
+                input: hookJSON("SessionStart", sessionID: "cursor"),
+                socketPath: socketPath,
+                enrichment: ProcessEnrichment(
+                    parentPID: 42, processTree: [42, 41], tty: nil,
+                    ancestorNames: ["cursor helper (plugin)", "cursor"])),
+            0)
+        XCTAssertEqual(
+            Relay.run(
+                input: hookJSON("SessionStart", sessionID: "claude-in-cursor"),
+                socketPath: socketPath,
+                enrichment: ProcessEnrichment(
+                    parentPID: 43, processTree: [43, 42, 41], tty: nil,
+                    ancestorNames: ["claude", "zsh", "cursor"])),
+            0)
+        await waitUntil {
+            await self.store.snapshot().sessions["claude-code#claude-in-cursor"] != nil
+        }
+        let snapshot = await store.snapshot()
+        XCTAssertNil(snapshot.sessions["claude-code#cursor"])
+    }
+
+    func testHealthChecksDoNotConsumeEventBudget() async throws {
+        server = EventSocketServer(
+            socketPath: socketPath, store: store,
+            rateLimit: .init(maxEvents: 1, perSeconds: 30))
+        try server.start()
+        for _ in 0..<17 {
+            XCTAssertTrue(RelaySelfTestProbe.isListening(socketPath: socketPath))
+        }
+        XCTAssertEqual(server.diagnosticsSnapshot().accepted, 0)
+        let before = await store.snapshot()
+        XCTAssertTrue(before.sessions.isEmpty)
+        XCTAssertEqual(Relay.run(input: hookJSON("SessionStart"), socketPath: socketPath), 0)
+        await waitUntil {
+            await self.store.snapshot().sessions["claude-code#sess-relay"] != nil
+        }
+        XCTAssertEqual(server.diagnosticsSnapshot().accepted, 1)
+    }
+
+    func testRuntimeCaptureResumesWithoutCarryingAnOfflinePartialFrame() async throws {
+        let capture = RuntimeSessionCapture(provider: "codex", socketPath: socketPath)
+        let frame = Data(
+            """
+            {"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"t-1","status":{"type":"active","activeFlags":[]}}}
+
+            """.utf8)
+        let midpoint = frame.count / 2
+        XCTAssertTrue(capture.observe(frame.prefix(midpoint), direction: .providerToClient).isEmpty)
+        XCTAssertFalse(
+            RuntimeEventEmitter.emit(
+                RuntimeLifecycleSignal(provider: "codex", sessionID: "offline", hookEventName: "Stop"),
+                socketPath: socketPath))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: EventSpool.Config.besideSocket(socketPath).url.path))
+
+        server = EventSocketServer(socketPath: socketPath, store: store)
+        try server.start()
+        XCTAssertTrue(capture.observe(frame.suffix(from: midpoint), direction: .providerToClient).isEmpty)
+        XCTAssertEqual(capture.observe(frame, direction: .providerToClient).map(\.hookEventName), ["UserPromptSubmit"])
+        await server.shutdown()
+        XCTAssertTrue(capture.observe(frame, direction: .providerToClient).isEmpty)
     }
 
     func testProcessInspectorSeesOwnAncestry() {
@@ -247,8 +254,7 @@ final class RelayTests: XCTestCase {
     func testRelaySendsParentStartTimeGreaterThanZero() throws {
         let wire = try receiveOneWireEvent {
             Relay.run(
-                input: self.hookJSON("SessionStart"), socketPath: self.socketPath,
-                spool: self.spoolConfig())
+                input: self.hookJSON("SessionStart"), socketPath: self.socketPath)
         }
         XCTAssertGreaterThan(wire.parentStartTimeMicros ?? 0, 0)
     }

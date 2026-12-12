@@ -200,7 +200,7 @@ public enum OpenCodePluginInstaller {
                   timeout: 800,
                 });
               } catch (_) {
-                // Delivery is best effort; the relay spools what it receives.
+                // The relay drops events when the host is unavailable.
               }
             }
 

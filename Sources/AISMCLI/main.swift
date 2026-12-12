@@ -523,27 +523,17 @@ func versionString(for provider: String) -> String? {
 
 switch arguments.first ?? "app" {
 case "statusline":
-    // The quota file lives under the provider home: the real home in
-    // production, the sandbox in development
-    // (`ClaudeQuotaFileTests.testTheQuotaFileAndTheProbeDirectoryFollowThePassedProviderHome`).
-    exit(ClaudeStatusLineBridge.run(arguments: arguments, home: providerHomeURL))
+    let shouldCapture = { RelaySelfTestProbe.isListening(socketPath: socketPath) }
+    if AntigravityStatusLineBridge.handlesProvider(flagValue("--provider", in: arguments)) {
+        exit(AntigravityStatusLineBridge.run(arguments: arguments, home: providerHomeURL, shouldCapture: shouldCapture))
+    }
+    exit(ClaudeStatusLineBridge.run(arguments: arguments, home: providerHomeURL, shouldCapture: shouldCapture))
 
 case "relay":
-    // ONE budget for the whole invocation. Reading stdin, sending and spooling
-    // used to carry independent timeouts whose worst case was their sum.
-    let budget = MonotonicDeadline(budget: 0.9)
-    let input = RelayInputReader.read(
-        maxBytes: 1_048_576, deadline: MonotonicDeadline(budget: budget.remaining(cappedTo: 0.25)))
-    let provider = flagValue("--provider", in: arguments) ?? HookEventMapper.provider
-    // Antigravity hook payloads carry no event name; the installed command
-    // states it with --hook-event. An unknown value is ignored downstream.
-    let declaredHookEvent = flagValue("--hook-event", in: arguments)
-    let status = Relay.run(
-        input: input, socketPath: socketPath, provider: provider,
-        eventID: UUID().uuidString, observedAt: Date(),
-        enrichment: ProcessInspector.current(), budget: budget,
-        spool: EventSpool.Config.besideSocket(socketPath),
-        declaredHookEvent: declaredHookEvent)
+    let status = Relay.runHook(
+        socketPath: socketPath,
+        explicitProvider: flagValue("--provider", in: arguments),
+        declaredHookEvent: flagValue("--hook-event", in: arguments))
     if arguments.contains("--codex-hook-response") {
         HookStdio.write("{}\n")
     }
@@ -589,6 +579,7 @@ case "emit":
         guard !model.isEmpty else { fail("--model must not be empty") }
         object[provider == "antigravity" ? "modelName" : "model"] = model
     }
+    guard RelaySelfTestProbe.isListening(socketPath: socketPath) else { exit(0) }
     guard let data = try? JSONSerialization.data(withJSONObject: object) else {
         fail("cannot encode emit event")
     }
@@ -1062,9 +1053,9 @@ case "launch":
     process.standardInput = childInput
     process.standardOutput = childOutput
     process.standardError = FileHandle.standardError
-    let observer = RuntimeProtocolObserver(provider: provider)
+    let capture = RuntimeSessionCapture(provider: provider, socketPath: socketPath)
     func observe(_ data: Data, direction: RuntimeBridgeDirection) {
-        for signal in observer.consume(data, direction: direction) {
+        for signal in capture.observe(data, direction: direction) {
             _ = RuntimeEventEmitter.emit(signal, socketPath: socketPath)
         }
     }

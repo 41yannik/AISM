@@ -1,16 +1,7 @@
 import Darwin
 import Foundation
 
-/// Owner-only, size-capped NDJSON overflow file for hook events that could not
-/// reach a running app.
-///
-/// Without it, `Relay.run` discarded the send result: every event fired while
-/// the app was down was lost forever, and semantic states the transcript
-/// cannot reconstruct (a pending permission request) disappeared with it.
-///
-/// The write path runs inside a hook and therefore never blocks past its
-/// budget and never fails the caller. Overflow drops the NEWEST line rather
-/// than rewriting the file: a hook process must not do bulk I/O.
+/// Owner-only, size-capped NDJSON overflow for events accepted by a live host.
 public enum EventSpool {
     /// Hard upper bound on bytes read from disk regardless of caller config.
     public static let hardMaximumReadBytes = 16 * 1_048_576

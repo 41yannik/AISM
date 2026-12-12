@@ -276,8 +276,7 @@ final class HostPumpsTests: XCTestCase {
         ])
         XCTAssertEqual(
             Relay.run(
-                input: barrier, socketPath: socketPath, eventID: "barrier-off",
-                spool: .besideSocket(socketPath)),
+                input: barrier, socketPath: socketPath, eventID: "barrier-off"),
             0)
         var barrierArrived = false
         for _ in 0..<250 {

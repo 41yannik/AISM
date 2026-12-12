@@ -15,12 +15,13 @@ public enum AntigravityStatusLineBridge {
         return AIProviderCatalog.canonicalID(rawProvider) == "antigravity"
     }
 
-    public static func run(arguments: [String], home: URL) -> Int32 {
+    public static func run(arguments: [String], home: URL, shouldCapture: () -> Bool) -> Int32 {
+        guard shouldCapture() else { return ClaudeStatusLineBridge.passThroughStatusLine(arguments: arguments) }
         let input = FileHandle.standardInput.readDataToEndOfFile().prefix(1_048_576)
         let data = Data(input)
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let now = Date()
-        if let object {
+        if let object, shouldCapture() {
             if let snapshot = AntigravityQuotaFile.snapshot(fromStatusLineJSON: object, now: now) {
                 let quotaURL =
                     value(of: "--quota-file", in: arguments)

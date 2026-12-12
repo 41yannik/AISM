@@ -5,7 +5,7 @@
 
 **See all your AI coding sessions in one place.** AISessionMonitor (AISM) is a macOS menu-bar app that shows which sessions in Claude Code, Codex, Cursor and other AI coding tools are working, waiting for you, or done. It runs locally and never stores prompts, answers or notification text.
 
-[Website](https://aisessionmonitor.yannik-h-huber.de) · [Download v0.1.0](https://github.com/41yannik/AISM/releases) · [Documentation](docs/README.md)
+[Website](https://aisessionmonitor.yannik-h-huber.de) · [Download v0.1.1](https://github.com/41yannik/AISM/releases/tag/v0.1.1) · [Documentation](docs/README.md)
 
 ![AISessionMonitor compact signal rail in dark chrome showing live AI coding session beacons](website/assets/snapshot-compact-rail.png)
 
@@ -22,11 +22,11 @@
 
 Apple silicon (`arm64`), macOS 14 or later.
 
-1. Download `AISessionMonitor-0.1.0.dmg` and its `.sha256` file from [Releases](https://github.com/41yannik/AISM/releases) and check it: `shasum -a 256 -c AISessionMonitor-0.1.0.dmg.sha256`
+1. Download `AISessionMonitor-0.1.1.dmg` and `AISessionMonitor-0.1.1.dmg.sha256` to the same folder. In that folder, run `shasum -a 256 -c AISessionMonitor-0.1.1.dmg.sha256`. [GitHub release](https://github.com/41yannik/AISM/releases/tag/v0.1.1)
 2. Open the disk image and drag `AISessionMonitor.app` into `/Applications`.
-3. Allow the first launch. This pre-release is not notarized yet, so macOS blocks it once:
-   - macOS 15 and later: launch the app, then open **System Settings > Privacy & Security > Open Anyway**.
-   - macOS 14: right-click the app, choose **Open**, confirm **Open**.
+3. If Gatekeeper blocks the first launch of the ad hoc signed, unnotarized app, allow it for this copy.
+   - On macOS 15 and later, open **System Settings > Privacy & Security > Open Anyway** after attempting to launch the app.
+   - On macOS 14, right-click the app, choose **Open** and confirm **Open**.
 4. A 3-step setup connects your AI tools, asks for optional Accessibility access and runs a local self-test.
 
 Updating to a newer pre-release can reset the Accessibility permission. If jumping to windows stops working, enable AISM again under **Privacy & Security > Accessibility**. Details: [getting started](docs/guides/getting-started.md).
@@ -73,7 +73,9 @@ This removes only AISM's own hooks and keeps everything else in your tool config
 
 ## Status
 
-`v0.1.0` is a public pre-release (MIT, ad-hoc signed DMG). Developer ID signing and a notarized download come next, see [distribution](docs/release/distribution.md). Technical measurements live in the [current technical baseline](docs/release/current-technical-baseline.md), the architecture in the [overview](docs/architecture/overview.md).
+`v0.1.1` (build 3) is a public pre-release for Apple silicon. It groups routine session writes over 30 seconds and flushes accepted updates on a normal quit. The bundled relay skips new hook events while the monitor is closed. Startup can recover older queue files, and events can be dropped if the receiver is busy or shuts down during delivery. Multi-account session tracking remains gated pending per-client isolation checks. [Release notes](https://github.com/41yannik/AISM/releases/tag/v0.1.1)
+
+Developer ID signing and notarization are pending. [Distribution](docs/release/distribution.md) · [Technical baseline](docs/release/current-technical-baseline.md) · [Architecture](docs/architecture/overview.md)
 
 ## Contributing
 

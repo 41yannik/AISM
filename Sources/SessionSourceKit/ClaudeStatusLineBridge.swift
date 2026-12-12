@@ -14,11 +14,13 @@ public enum ClaudeStatusLineBridge {
     public static let wrapFlag = "--wrap"
 
     /// Runs the bridge and returns the process exit status (always 0).
-    public static func run(arguments: [String], home: URL) -> Int32 {
+    public static func run(arguments: [String], home: URL, shouldCapture: () -> Bool) -> Int32 {
+        guard shouldCapture() else { return passThroughStatusLine(arguments: arguments) }
         let input = FileHandle.standardInput.readDataToEndOfFile().prefix(1_048_576)
         let object = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any]
         if let object,
-            let snapshot = ClaudeQuotaFile.snapshot(fromStatusLineJSON: object, now: Date())
+            let snapshot = ClaudeQuotaFile.snapshot(fromStatusLineJSON: object, now: Date()),
+            shouldCapture()
         {
             let quotaURL =
                 value(of: "--quota-file", in: arguments)
@@ -39,30 +41,43 @@ public enum ClaudeStatusLineBridge {
         arguments: [String],
         suppressMinimalLine: Bool = false
     ) -> Int32 {
-        if let token = value(of: wrapFlag, in: arguments),
-            let foreign = unwrapCommand(token)
-        {
-            // nosemgrep: aism-process-construction -- by design (D2 ruling): wraps the status line the user configured in their own Claude settings
-            let process = Process()
-            // nosemgrep: aism-process-runs-shell-or-interpreter -- by design (D2 ruling): the wrapped token is the status-line command the user had configured in their own Claude settings before AISM wrapped it (StatusLineInstaller); AISM runs it through /bin/zsh -lc in the user's own session, and uninstall restores it unchanged
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = ["-lc", foreign]
-            let stdinPipe = Pipe()
-            process.standardInput = stdinPipe
-            process.standardOutput = FileHandle.standardOutput
-            process.standardError = FileHandle.standardError
-            do {
-                try process.run()
-                stdinPipe.fileHandleForWriting.write(input)
-                try? stdinPipe.fileHandleForWriting.close()
-                process.waitUntilExit()
-            } catch {
-                // The foreign command is the user's; if it cannot run, print nothing.
-            }
-            return 0
+        if let command = wrappedCommand(arguments) {
+            return runWrapped(command, input: input)
         }
         if !suppressMinimalLine {
             print(minimalLine(object))
+        }
+        return 0
+    }
+
+    static func passThroughStatusLine(arguments: [String]) -> Int32 {
+        guard let command = wrappedCommand(arguments) else { return 0 }
+        return runWrapped(command, input: nil)
+    }
+
+    private static func wrappedCommand(_ arguments: [String]) -> String? {
+        value(of: wrapFlag, in: arguments).flatMap(unwrapCommand)
+    }
+
+    private static func runWrapped(_ foreign: String, input: Data?) -> Int32 {
+        // nosemgrep: aism-process-construction -- runs the status-line command the user configured
+        let process = Process()
+        // nosemgrep: aism-process-runs-shell-or-interpreter -- preserves the shell syntax of the user's configured status line
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", foreign]
+        let stdinPipe = input.map { _ in Pipe() }
+        process.standardInput = stdinPipe.map { $0 as Any } ?? FileHandle.standardInput
+        process.standardOutput = FileHandle.standardOutput
+        process.standardError = FileHandle.standardError
+        do {
+            try process.run()
+            if let input, let writer = stdinPipe?.fileHandleForWriting {
+                try writer.write(contentsOf: input)
+                try writer.close()
+            }
+            process.waitUntilExit()
+        } catch {
+            // The user's command can exit before it reads stdin.
         }
         return 0
     }

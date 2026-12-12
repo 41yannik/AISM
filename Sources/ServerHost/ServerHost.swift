@@ -64,7 +64,7 @@ public final class RunningServer: @unchecked Sendable {
 
     private var lifecycle: LifecycleDriver { pumps.lifecycleDriver }
 
-    /// Replays anything the relay spooled since the last drain. Cheap when the
+    /// Replays deferred events since the last drain. Cheap when the
     /// spool is absent, which is the normal case.
     @discardableResult
     public func drainSpool() async -> SpoolDrainer.Result {
@@ -103,12 +103,14 @@ public final class RunningServer: @unchecked Sendable {
         let server = server
         let pumps = pumps
         let store = store
+        let spool = spool
         let task = Task.detached { () -> ShutdownResult in
             // Stop ingress first and drain every accepted socket event.
             await server.shutdown()
             // Then prevent periodic/local producers from adding more work and
             // wait for all already-running pump tasks.
             await pumps.stopAndWait()
+            await SpoolDrainer.drain(config: spool, apply: { await store.apply($0) })
             switch await store.flush() {
             case .written(let revision),
                 .supersededByDeletion(let revision):
@@ -318,9 +320,8 @@ public enum ServerHost {
             configuration: pumps, lifecycle: lifecycle,
             localSources: localDriver, store: store, spool: spool)
 
-        // Replay whatever the relay spooled while nobody was listening. Runs
-        // AFTER the socket is up so an event fired during bring-up is spooled
-        // rather than lost, and picked up by the next drain.
+        // Drain overflow left by a previous host or an older relay that
+        // buffered events while the host was stopped.
         hostPumps.startInitialSpoolDrain()
         // Reconfirm or demote recovered sessions from real process evidence
         // now, instead of leaving them recovery-stale until the first
