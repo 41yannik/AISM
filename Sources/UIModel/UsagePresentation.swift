@@ -121,10 +121,16 @@ public enum UsageValueFormatter {
         return compact(input) + " in · " + compact(output) + " out"
     }
 
+    /// Scale before taking the complement so 99.95 percent used lands on
+    /// the half-tenth boundary instead of just below it.
+    private static func remainingTenths(_ window: UsageWindow) -> Double {
+        (1_000 - window.usedPercent * 10).rounded()
+    }
+
     /// Value of a quota row: the remaining share, "0 % übrig" when used up
     /// (owner decision 2026-10-06; the bar is then empty).
     public static func remainingText(_ window: UsageWindow) -> String {
-        let rounded = (window.remainingPercent * 10).rounded() / 10
+        let rounded = remainingTenths(window) / 10
         if rounded == rounded.rounded() {
             return "\(Int(rounded)) % übrig"
         }
@@ -138,7 +144,7 @@ public enum UsageValueFormatter {
     /// Judged on the displayed rounding (0.1 %), the same rounding that
     /// makes the value read "0 % übrig".
     public static func isExhausted(_ window: UsageWindow) -> Bool {
-        (window.remainingPercent * 10).rounded() <= 0
+        remainingTenths(window) <= 0
     }
 
     /// Line under a quota row. An exhausted window says when it comes back,

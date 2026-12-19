@@ -7,6 +7,7 @@ public enum LifecycleInput: Equatable {
     case didWake
     case reconciliationTick
     case processCheckResult(key: SessionKey, alive: Bool)
+    case confirmedProcessExit(key: SessionKey)
 }
 
 /// Minimal per-session facts the coordinator needs; derived from the store
@@ -15,11 +16,18 @@ public struct SessionSnapshot: Equatable {
     public var key: SessionKey
     public var assessment: LivenessAssessment
     public var processIdentity: ProcessIdentity?
+    public var hasExactAntigravityProcessBinding: Bool
+    public var hasConfirmedProcessLoss: Bool
 
-    public init(key: SessionKey, assessment: LivenessAssessment, processIdentity: ProcessIdentity?) {
+    public init(
+        key: SessionKey, assessment: LivenessAssessment, processIdentity: ProcessIdentity?,
+        hasExactAntigravityProcessBinding: Bool = false, hasConfirmedProcessLoss: Bool = false
+    ) {
         self.key = key
         self.assessment = assessment
         self.processIdentity = processIdentity
+        self.hasExactAntigravityProcessBinding = hasExactAntigravityProcessBinding
+        self.hasConfirmedProcessLoss = hasConfirmedProcessLoss
     }
 }
 
@@ -80,25 +88,27 @@ public struct LifecycleCoordinator {
             // much longer window it ends too. It is not a verdict about the
             // session: a live one reopens on its provider's next sessionStart.
             return sessions.compactMap { session in
-                guard case .staleSuspected(let reason, let since) = session.assessment
+                guard
+                    let sensor = policy.expiredLifecycleSensor(
+                        for: session.assessment, hasProcess: session.processIdentity != nil, at: now)
                 else { return nil }
-                let expired: Bool
-                if session.processIdentity == nil {
-                    expired = now.timeIntervalSince(since) > policy.unverifiableStaleToEnded
-                } else {
-                    expired =
-                        reason == .processMissing
-                        && now.timeIntervalSince(since) > policy.staleToEndedByReconciliation
-                }
-                guard expired else { return nil }
-                return event(
-                    .endedByReconciliation,
-                    for: session.key,
-                    at: now,
-                    sensor: session.processIdentity == nil
-                        ? SensorID(kind: .system)
-                        : SensorID(kind: .process, instance: "lifecycle"))
+                return event(.endedByReconciliation, for: session.key, at: now, sensor: sensor)
             }
+
+        case .confirmedProcessExit(let key):
+            guard let session = sessions.first(where: { $0.key == key }),
+                session.assessment.isNotEnded,
+                session.hasExactAntigravityProcessBinding,
+                !session.hasConfirmedProcessLoss,
+                let process = session.processIdentity
+            else { return [] }
+            // Immediate presentation loss, with the usual reversible stale
+            // state and reconciliation retention. The receiver checks the
+            // generation again in case a hook rebound the key during the probe.
+            var loss = event(.processMissing, for: key, at: now, sensor: .confirmedProcessExit)
+            loss.observation.parentPID = process.pid
+            loss.observation.processStartTimeMicros = process.startTimeMicros
+            return [loss]
 
         case .processCheckResult(let key, let alive):
             guard let session = sessions.first(where: { $0.key == key }) else { return [] }
@@ -110,7 +120,7 @@ public struct LifecycleCoordinator {
                         .livenessConfirmed,
                         for: key,
                         at: now,
-                        sensor: SensorID(kind: .process, instance: "lifecycle"))
+                        sensor: .processLifecycle)
                 ]
             }
             // "Process not found" is never an immediate verdict: app updates
@@ -127,7 +137,7 @@ public struct LifecycleCoordinator {
                         .processUnconfirmed,
                         for: key,
                         at: now,
-                        sensor: SensorID(kind: .process, instance: "lifecycle"))
+                        sensor: .processLifecycle)
                 ]
             }
             guard now.timeIntervalSince(observation.since) > policy.processMissingToStale else { return [] }
@@ -137,7 +147,7 @@ public struct LifecycleCoordinator {
                     .processMissing,
                     for: key,
                     at: now,
-                    sensor: SensorID(kind: .process, instance: "lifecycle"))
+                    sensor: .processLifecycle)
             ]
         }
     }

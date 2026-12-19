@@ -263,23 +263,15 @@ Code-review follow-ups (2026-10-05, second round):
 
 - **F1, snapshot race pinned.** `testF1HookRevivalBetweenMissingAndEndDropsTheBackdatedEnd`
   replays a kernel-gone record, a hook `stop` without identity at t=300 and
-  the owed end at t=420: the backdated end is dropped by
-  `Reducer.writeLiveness` (`Reducer.swift:392`), the record stays live and
+  the owed end at t=420: the reducer rejects the backdated end before
+  mutating the session record, which stays live and
   presented. With the end stamped `now` instead, the same test fails at lines
   220-236 (record ended at t=420, "unexpected end" at every later tick).
-- **F2, known pre-existing side effect, no UI consumer.** A dropped
-  `endedByReconciliation` still writes `metadata.closedAt = event.observedAt`
-  (`Reducer.swift:642` runs after `writeLiveness` returned early) and stores
-  an `.ended` claim in the per-sensor `livenessLedger` under the localStore
-  sensor (`Reducer.swift:387-391` admit a candidate that is not older than the
-  existing claim). The effective `liveness.assessment` stays `.live` and
-  both projectors derive `lifecycle` from it; `closedAt` is passed through
-  unchanged for a live or stale record (`Projector.swift:234-240, 319-324`),
-  so the revived record projects `EffectiveSession.closedAt == missingAt`
-  with `lifecycle == .live`, and no `UIModel`, `AppCore` or `AppKitUI` code
-  reads `closedAt`. `Reducer` is out of this change's scope;
-  the F1 test asserts the current values so a later reducer change is
-  noticed.
+- **F2, resolved.** The reducer rejects a reconciliation end older than
+  the current liveness evidence before writing the record. The rejected
+  claim leaves the existing `metadata.closedAt` and `livenessLedger`
+  unchanged. The F1 replay verifies that the hook-revived record stays live
+  and presented, with no closure timestamp or new ended sensor claim.
 - **F3, once per dark period.** The unreadable mark compares
   `entry.rosterUnreadableStaleAt != darkSince`, so a roster that goes dark,
   comes back readable without the key, and goes dark again is marked again
@@ -348,7 +340,7 @@ at 300; `.live` at 900; never ended; no scanner end event.
 
 **T1c roster removed (C1):** Grok roster readable and omits the key from
 t=60 (no kernel evidence): stale at 120, hidden at 210, still
-`.staleSuspected(.processMissing, since: 120)` at 14 400, ended at 14 550 by
+`.staleSuspected(.processMissing, since: 120)` at 14 490, ended at 14 520 by
 the coordinator's 4 h clock; the scanner emits no end; no pending end ever.
 Same replay for provider `codex`: identical.
 
@@ -364,8 +356,8 @@ emits no end, no pending end. `AliveProbe`: `.live` at 900, never ended.
 | 120 | `.staleSuspected(.recovery, since: 60)` | presented, `isUnclear`, `staleReason == .recovery` |
 | 1 830 | unchanged | presented |
 | 1 860 | unchanged | not presented (30 min from the unreadable stamp) |
-| 14 460 | `.staleSuspected(.recovery, since: 60)` | not presented |
-| 14 490 | `.ended(.reconciliation, at: 14 490)` | `lifecycle == .closed` |
+| 14 430 | `.staleSuspected(.recovery, since: 60)` | not presented |
+| 14 460 | `.ended(.reconciliation, at: 14 460)` | `lifecycle == .closed` |
 
 Exactly one `markStale(reason: "recovery")` with `observedAt == base + 60`;
 `entries[key].rosterUnreadableStaleAt == base + 60`;

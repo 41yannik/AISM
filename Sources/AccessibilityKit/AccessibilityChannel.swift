@@ -72,22 +72,14 @@ public struct AccessibilityChannel: NavigationChannel {
         AccessibilityNavigationRoutePolicy.route(for: target.family)
     }
 
-    /// A raise needs a token this process still knows. Refusing before the
-    /// actuation starts keeps a stale token from bringing the app forward and
-    /// then failing. The Window-menu route is not checked here: it still
-    /// depends on the token, because it looks up the title the registry
-    /// remembers for it, and it refuses a token without one as `.staleBinding`
-    /// itself (`WindowMenuMatching.wantedTitle`).
-    /// The refusal reads as a stale binding, not a refused activation: the
-    /// host refused nothing, and a retry rescans the windows.
+    /// Both routes depend on a token this process still knows. The menu
+    /// route reads its title from the registry just like the raise resolves
+    /// an element there. Refuse stale targets before activating the host.
     static func staleTokenFailure(
         for target: NavigationTarget,
         isRaisable: (WindowFingerprint) -> Bool
     ) -> NavigationChannelFailure? {
-        guard route(for: target) == .raiseWindow,
-            !isRaisable(target.fingerprint)
-        else { return nil }
-        return .staleBinding
+        isRaisable(target.fingerprint) ? nil : .staleBinding
     }
 
     /// How an Accessibility failure reads to the controller. Ambiguity stays

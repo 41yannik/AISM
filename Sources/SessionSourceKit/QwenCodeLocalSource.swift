@@ -64,13 +64,16 @@ public struct QwenCodeLocalSource: LocalSessionSource {
     }
 
     public func scan(now: Date, previous: KnownFileFacts = [:]) -> ScanResult {
-        guard fileSystem.directoryReadable(rootDirectory) else {
-            return ScanResult(sessions: [], rosterReadable: false)
-        }
+        scan(now: now, previous: previous, owners: locateOwners(now: now))
+    }
+
+    private func scan(
+        now: Date, previous: KnownFileFacts, owners: [String: ProcessIdentity]?
+    ) -> ScanResult {
+        guard let owners else { return ScanResult(sessions: [], rosterReadable: false) }
 
         var diagnostics = SourceDiagnostics()
         var sessions: [ObservedSession] = []
-        let owners = processLocator.locate(candidates: processCandidates(), now: now)
 
         outer: for project in fileSystem.listDirectory(rootDirectory) {
             let chats = project.appendingPathComponent("chats")
@@ -157,6 +160,11 @@ public struct QwenCodeLocalSource: LocalSessionSource {
     }
 
     // MARK: Runtime state
+
+    private func locateOwners(now: Date) -> [String: ProcessIdentity]? {
+        guard fileSystem.directoryReadable(rootDirectory) else { return nil }
+        return processLocator.locate(candidates: processCandidates(), now: now)
+    }
 
     private func processCandidates() -> [RosterProcessCandidate] {
         var candidates: [RosterProcessCandidate] = []
@@ -313,7 +321,7 @@ public struct QwenCodeLocalSource: LocalSessionSource {
 
 // MARK: - Usage extraction (ADR-020, amendment 2026-10-08)
 
-extension QwenCodeLocalSource: UsageReportingSource {
+extension QwenCodeLocalSource: PollUsageReportingSource {
 
     /// Per-round read cap, as for Claude: a pathological append is read on
     /// the following rounds instead of all at once.
@@ -327,10 +335,23 @@ extension QwenCodeLocalSource: UsageReportingSource {
     /// observation, per model. Sessions are the ones `scan` reports as live:
     /// a transcript within the liveness window or held by its runtime PID.
     public func scanUsage(now: Date, previous: UsageLedger) -> UsageScanResult {
-        guard fileSystem.directoryReadable(rootDirectory) else {
-            return UsageScanResult(sourceReadable: false)
-        }
-        let owners = processLocator.locate(candidates: processCandidates(), now: now)
+        scanUsage(now: now, previous: previous, owners: locateOwners(now: now))
+    }
+
+    func scanForPoll(
+        now: Date, previous: KnownFileFacts
+    ) -> (status: ScanResult, usage: (UsageLedger) -> UsageScanResult) {
+        let owners = locateOwners(now: now)
+        return (
+            status: scan(now: now, previous: previous, owners: owners),
+            usage: { scanUsage(now: now, previous: $0, owners: owners) }
+        )
+    }
+
+    private func scanUsage(
+        now: Date, previous: UsageLedger, owners: [String: ProcessIdentity]?
+    ) -> UsageScanResult {
+        guard let owners else { return UsageScanResult(sourceReadable: false) }
         var samples: [String: SessionUsageSample] = [:]
         var accumulators: [String: UsageAccumulator] = [:]
         var visited = 0

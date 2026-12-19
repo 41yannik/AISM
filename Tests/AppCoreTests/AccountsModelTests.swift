@@ -250,6 +250,7 @@ final class AccountsModelTests: XCTestCase {
         codexPlan: (plan: CodexPlan?, observedAt: Date)? = nil,
         codexLogWindows: (windows: [UsageWindow], observedAt: Date)? = nil,
         codexLogReads: ReadCounter? = nil,
+        duringCodexLogRead: (@Sendable () -> Void)? = nil,
         fileModified: [String: Date] = [:],
         world existingWorld: LiveWorld? = nil,
         codexLive: @escaping (String) async -> CodexAppServerQuota.Reading? = { _ in nil },
@@ -295,6 +296,7 @@ final class AccountsModelTests: XCTestCase {
                 codexWindows: { codex },
                 codexLogs: {
                     codexLogReads?.count += 1
+                    duringCodexLogRead?()
                     return CodexQuotaFile.Report(windows: codexLogWindows, plan: codexPlan)
                 },
                 homeFileModified: { world.modified[$0] ?? fileModified[$0] },
@@ -791,6 +793,21 @@ final class AccountsModelTests: XCTestCase {
             let logs = makeModel(
                 status: ["codex": (0, "Logged in using ChatGPT")],
                 codexLogWindows: ([local], observedAt), fileModified: files)
+            // A session that predates sign-in cannot mask a valid newer log.
+            if modified != nil && !expectCurrent {
+                let current = window(12, 300, resetIn: 900)
+                let loggedAt = now.addingTimeInterval(-10)
+                let reads = ReadCounter()
+                let combined = makeModel(
+                    status: ["codex": (0, "Logged in using ChatGPT")],
+                    codex: ([local], observedAt), codexLogWindows: ([current], loggedAt),
+                    codexLogReads: reads, fileModified: files)
+                await combined.performRefresh(force: true)
+                XCTAssertEqual(
+                    combined.account(id: "codex")?.quota,
+                    .current(.windows([current]), observedAt: loggedAt))
+                XCTAssertEqual(reads.count, 1)
+            }
             for model in [session, logs] {
                 await model.performRefresh(force: true)
                 XCTAssertEqual(
@@ -823,6 +840,38 @@ final class AccountsModelTests: XCTestCase {
         world.modified[".codex/auth.json"] = now
         await model.performRefresh(force: true)
         XCTAssertEqual(model.account(id: "codex")?.quota, .noRecentValue)
+    }
+
+    func testCodexCredentialRemovalDuringFailedLiveReadDropsTheShownValue() async {
+        let path = AccountsModel.codexCredentialPath
+        let live = [window(12, 300, resetIn: 3_600)]
+        let world = LiveWorld(files: [path], status: ["codex": (0, "Logged in using ChatGPT")])
+        world.modified[path] = now.addingTimeInterval(-3_600)
+        let calls = LockedList<Int>()
+        let gate = LiveGate()
+        let model = makeModel(
+            world: world,
+            codexLive: { _ in
+                calls.append(1)
+                if calls.values.count == 1 {
+                    return .init(windows: live, plan: .plus)
+                }
+                _ = await gate.firstCallWaits()
+                return nil
+            })
+        await model.performRefresh(force: true)
+        XCTAssertEqual(model.account(id: "codex")?.quota, .current(.windows(live), observedAt: now))
+
+        let refresh = Task { await model.performRefresh(force: true) }
+        await waitUntil { gate.entered }
+        world.files.remove(path)
+        world.modified[path] = nil
+        gate.release()
+        await refresh.value
+
+        XCTAssertEqual(calls.values.count, 3, "the failed read retries once after the credential disappears")
+        XCTAssertEqual(model.account(id: "codex")?.quota, .noRecentValue)
+        XCTAssertEqual(model.account(id: "codex")?.cliSignIn, .signedIn(plan: "ChatGPT"))
     }
 
     func testCodexWithoutAnyValueReadsNoRecentValue() async {
@@ -909,8 +958,8 @@ final class AccountsModelTests: XCTestCase {
         await model.performRefresh(force: true)
         XCTAssertEqual(calls.values.count, 2, "one immediate retry, no more")
         XCTAssertEqual(
-            model.account(id: "codex")?.quota,
-            .current(.windows([local]), observedAt: now.addingTimeInterval(-30)))
+            model.account(id: "codex")?.quota, .noRecentValue,
+            "The open rollout predates both observed credential changes.")
         XCTAssertEqual(
             model.account(id: "codex")?.signIn, .signedIn(plan: "ChatGPT"),
             "the old account's plan is not taken either")
@@ -1026,6 +1075,82 @@ final class AccountsModelTests: XCTestCase {
             codex: ([window], now.addingTimeInterval(-30)), codexLogReads: liveReads)
         await live.performRefresh(force: true)
         XCTAssertEqual(liveReads.count, 0)
+    }
+
+    func testCodexAccountRotationDuringLogReadDiscardsTheOldReport() async {
+        for (status, expected, reads) in [
+            ("Logged in using ChatGPT", AccountQuotaState.noRecentValue, 1),
+            ("Logged in using an API key", .notProvided, 0),
+        ] {
+            let generation = LockedList<String>()
+            generation.append("first")
+            let stamp = now.addingTimeInterval(-30)
+            let model = makeModel(
+                status: ["codex": (0, status)],
+                codexPlan: (.pro, stamp),
+                codexLogWindows: ([window(19, 300, resetIn: 900)], stamp),
+                duringCodexLogRead: { generation.append("second") },
+                fileModified: [AccountsModel.codexCredentialPath: now.addingTimeInterval(-600)],
+                fingerprint: { _ in generation.values.last })
+            await model.performRefresh(force: true)
+            XCTAssertEqual(model.account(id: "codex")?.quota, expected)
+            XCTAssertEqual(generation.values.count - 1, reads)
+            XCTAssertNotEqual(model.account(id: "codex")?.cliSignIn, .signedIn(plan: CodexPlan.pro.label))
+        }
+    }
+
+    func testCodexRotationDuringSecondReadAlsoClearsTheDisplayedValue() async {
+        let generation = LockedList<Int>()
+        let stamp = now.addingTimeInterval(-30)
+        let sample = window(19, 300, resetIn: 900)
+        let model = makeModel(
+            status: ["codex": (0, "Logged in using ChatGPT")],
+            codexPlan: (.pro, stamp),
+            codexLogWindows: ([sample], stamp),
+            duringCodexLogRead: { generation.append(1) },
+            fileModified: [AccountsModel.codexCredentialPath: now.addingTimeInterval(-600)],
+            fingerprint: { _ in generation.values.count < 2 ? "first" : "second" })
+        await model.performRefresh(force: true)
+        XCTAssertEqual(model.account(id: "codex")?.quota, .current(.windows([sample]), observedAt: stamp))
+        await model.performRefresh(force: true)
+        XCTAssertEqual(model.account(id: "codex")?.quota, .noRecentValue)
+        XCTAssertEqual(model.account(id: "codex")?.cliSignIn, .signedIn(plan: "ChatGPT"))
+    }
+
+    func testCodexRotationWithPreservedTimestampRejectsAnOldOpenRollout() async {
+        let generation = LockedList<Int>()
+        let stamp = now.addingTimeInterval(-30)
+        let sample = window(19, 300, resetIn: 900)
+        let model = makeModel(
+            status: ["codex": (0, "Logged in using ChatGPT")],
+            codex: ([sample], stamp), codexPlan: (.pro, stamp),
+            fileModified: [AccountsModel.codexCredentialPath: now.addingTimeInterval(-600)],
+            fingerprint: { _ in generation.values.isEmpty ? "first" : "second" })
+        await model.performRefresh(force: true)
+        XCTAssertEqual(model.account(id: "codex")?.quota, .current(.windows([sample]), observedAt: stamp))
+        generation.append(1)
+        for _ in 0..<2 {
+            await model.performRefresh(force: true)
+            XCTAssertEqual(model.account(id: "codex")?.quota, .noRecentValue)
+            XCTAssertEqual(model.account(id: "codex")?.cliSignIn, .signedIn(plan: "ChatGPT"))
+        }
+    }
+
+    func testCodexRestoredSignInCannotMoveTheAccountBoundaryBackwards() async {
+        for offset in [Optional(-70.0), -40.0, nil] {
+            let world = LiveWorld(files: [], status: ["codex": (0, "Logged in using ChatGPT")])
+            let path = AccountsModel.codexCredentialPath
+            world.modified[path] = now.addingTimeInterval(-50)
+            let stamp = now.addingTimeInterval(-30)
+            let sample = window(19, 300, resetIn: 900)
+            let model = makeModel(codex: ([sample], stamp), codexPlan: (.pro, stamp), world: world)
+            await model.performRefresh(force: true)
+            XCTAssertEqual(model.account(id: "codex")?.quota, .current(.windows([sample]), observedAt: stamp))
+            world.modified[path] = offset.map { now.addingTimeInterval($0) }
+            await model.performRefresh(force: true)
+            XCTAssertEqual(model.account(id: "codex")?.quota, .noRecentValue)
+            XCTAssertEqual(model.account(id: "codex")?.cliSignIn, .signedIn(plan: "ChatGPT"))
+        }
     }
 
     func testCodexAnsweringOnStderrIsSignedIn() async {

@@ -40,13 +40,15 @@ final class NavigationLiveHarnessTests: XCTestCase {
 
     private var root: URL!
     private var terminalMarker: String!
+    private var terminalLaunchStarted = false
+    private var editorCleanup = EditorCleanupCheck()
 
     override func setUpWithError() throws {
         try XCTSkipUnless(Self.isEnabled, "set AISM_NAV_LAB=1 to run the live harness")
         try XCTSkipUnless(AXTrust.isTrusted(), "the live harness needs Accessibility")
         root = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("aism-nav-\(UUID().uuidString)")
-        terminalMarker = "aism-nav-\(UUID().uuidString.lowercased())"
+        if Self.requestedHost == .terminal { terminalMarker = "aism-nav-\(UUID().uuidString.lowercased())" }
         // Two worktrees with the SAME folder name: the case that has to stay
         // ambiguous, reproduced with real windows.
         for path in ["wt-a/projekt", "wt-b/projekt"] {
@@ -69,59 +71,81 @@ final class NavigationLiveHarnessTests: XCTestCase {
             "this test requires AISM_NAV_HOST=terminal")
     }
 
-    /// Terminal may create a tab instead of a window depending on user
-    /// preferences. The returned tab is tagged with this run's UUID so cleanup
-    /// can close that tab only and never an unrelated tab in the same window.
+    /// Terminal returns the new tab. If marking fails, only this script may
+    /// use that tab's identity to close its dedicated window once idle.
     private func openTerminalWindow(at directory: URL) throws -> pid_t {
+        try XCTSkipUnless(
+            HostAdapters.runningPIDs(bundleID: KnownHosts.terminalBundleID).count <= 1,
+            "Terminal has multiple running instances")
         let script = """
-            tell application "Terminal"
-                set ownedTab to do script "cd \(directory.path.replacingOccurrences(of: "\"", with: "\\\"")) && exec sleep 900"
-                set custom title of ownedTab to "\(terminalMarker!)"
-            end tell
+            on run argumentsList
+                tell application id "com.apple.Terminal"
+                    set folderPath to quoted form of (item 1 of argumentsList)
+                    set ownedTab to do script ("cd " & folderPath)
+                    set ownedWindowID to missing value
+                    try
+                        set ownedTTY to tty of ownedTab
+                        repeat with newWindow in windows
+                            if (count of tabs of newWindow) is 1 then
+                                if (tty of tab 1 of newWindow) is ownedTTY then
+                                    set ownedWindowID to id of newWindow
+                                    exit repeat
+                                end if
+                            end if
+                        end repeat
+                    end try
+                    try
+                        set custom title of ownedTab to "\(terminalMarker!)"
+                        if (custom title of ownedTab) is not "\(terminalMarker!)" then error "Missing marker"
+                    on error
+                        if ownedWindowID is not missing value then
+                            repeat 20 times
+                                if not (exists window id ownedWindowID) then exit repeat
+                                set ownedWindow to window id ownedWindowID
+                                if (count of tabs of ownedWindow) is not 1 then exit repeat
+                                set candidate to tab 1 of ownedWindow
+                                if (tty of candidate) is not ownedTTY then exit repeat
+                                if not (busy of candidate) then
+                                    close ownedWindow
+                                    error "Could not verify the new Terminal tab"
+                                end if
+                                delay 0.5
+                            end repeat
+                        end if
+                        error "Could not verify or safely close the new Terminal tab"
+                    end try
+                end tell
+            end run
             """
         // nosemgrep: aism-process-construction -- opt-in live harness opens its own Terminal tab via osascript
         let process = Process()
-        // nosemgrep: aism-process-runs-shell-or-interpreter -- opt-in live harness; the script interpolates only a test-owned temp path (quotes escaped) and marker
+        // nosemgrep: aism-process-runs-shell-or-interpreter -- opt-in live harness; the folder is a separate argument and the marker is a generated UUID
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", script]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+        process.arguments = ["-e", script, directory.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         try process.run()
-        process.waitUntilExit()
-        try XCTSkipUnless(
-            process.terminationStatus == 0,
-            "Terminal automation is not permitted for the test runner")
+        terminalLaunchStarted = true
+        guard finished.wait(timeout: .now() + 25) == .success else {
+            process.terminate()
+            throw TerminalHarnessCleanup.Failure.automationTimedOut
+        }
+        guard process.terminationStatus == 0 else {
+            XCTFail("Terminal could not open and verify a marked tab. Cleanup cannot be guaranteed.")
+            throw TerminalHarnessCleanup.Failure.automationFailed
+        }
         // Give Terminal a moment to publish the new window through AX.
         Thread.sleep(forTimeInterval: 0.6)
         let pids = HostAdapters.runningPIDs(bundleID: KnownHosts.terminalBundleID)
+        try XCTSkipUnless(pids.count == 1, "Terminal instance became ambiguous")
         return try XCTUnwrap(pids.first)
     }
 
     private func closeEverythingWeOpened() {
-        guard let terminalMarker else { return }
-        // Close only tabs bearing the random ownership marker. `close t`, not
-        // `close w`, preserves a user's unrelated tabs when Terminal opened
-        // the harness command in an existing window.
-        let script = """
-            tell application "Terminal"
-                repeat with w in windows
-                    repeat with t in tabs of w
-                        if (custom title of t is "\(terminalMarker)") then
-                            close t
-                        end if
-                    end repeat
-                end repeat
-            end tell
-            """
-        // nosemgrep: aism-process-construction -- opt-in live harness closes its own Terminal tab via osascript
-        let process = Process()
-        // nosemgrep: aism-process-runs-shell-or-interpreter -- opt-in live harness cleanup; the script interpolates only the test-owned marker
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", script]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        try? process.run()
-        process.waitUntilExit()
+        guard terminalLaunchStarted, let terminalMarker else { return }
+        XCTAssertNoThrow(try TerminalHarnessCleanup.close(marker: terminalMarker))
     }
 
     private func windows(ofPID pid: pid_t) throws -> [RawWindowFacts] {
@@ -275,25 +299,19 @@ final class NavigationLiveHarnessTests: XCTestCase {
         let bundleID = editor.bundleID
         // A folder name nothing else on this machine can have, so closing our
         // windows again can never match one of the user's.
-        let marker = "aismnav\(UUID().uuidString.prefix(8).lowercased())"
+        let marker = "aismnav\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+        defer { closeHarnessEditorWindows(bundleID: editor.bundleID, marker: marker) }
 
         for suffix in ["a", "b"] {
             try openEditorWindow(
-                cli: editor.cli,
+                editor: editor,
                 at: root.appendingPathComponent("\(suffix)/\(marker)"))
-        }
-        defer {
-            let survivors = closeHarnessEditorWindows(bundleID: bundleID, marker: marker)
-            XCTAssertEqual(
-                survivors, 0,
-                survivors < 0
-                    ? "cleanup could not verify itself; close any aismnav window by hand"
-                    : "the harness must not leave editor windows behind")
         }
         // Electron publishes its windows late; poll instead of guessing once.
         Thread.sleep(forTimeInterval: 3.5)
 
         let pids = HostAdapters.runningPIDs(bundleID: bundleID)
+        try XCTSkipUnless(pids.count == 1, "Editor instance became ambiguous")
         let pid = try XCTUnwrap(pids.first)
         let adapter = HostAdapters.make(
             profile: try XCTUnwrap(HostCatalog.profile(bundleID: bundleID)),
@@ -307,7 +325,8 @@ final class NavigationLiveHarnessTests: XCTestCase {
         // Only the two windows this harness opened, identified by the folder
         // names it created. A real project window is never a target.
         let ours = facts.filter {
-            ($0.projectName?.contains(marker) ?? false) || ($0.title?.contains(marker) ?? false)
+            EditorCleanupCheck.owns($0.projectName ?? "", marker: marker)
+                || EditorCleanupCheck.owns($0.title ?? "", marker: marker)
         }
         try XCTSkipUnless(ours.count >= 2, "need two harness editor windows, saw \(ours.count)")
 
@@ -403,18 +422,40 @@ final class NavigationLiveHarnessTests: XCTestCase {
         return editor
     }
 
-    private func openEditorWindow(cli: URL, at directory: URL) throws {
+    // Under load VS Code can publish a marked window after the original
+    // 6.4-second deadline, too late for cleanup. Stop as soon as both appear.
+    private static let editorInventoryAttempts = 30
+
+    private enum EditorLaunchFailure: Error {
+        case timedOut
+        case failed(Int32)
+    }
+
+    private func openEditorWindow(editor: EditorCLI, at directory: URL) throws {
+        try XCTSkipUnless(
+            HostAdapters.runningPIDs(bundleID: editor.bundleID).count == 1,
+            "Editor must have exactly one running instance before launch")
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
         // nosemgrep: aism-process-construction -- opt-in live harness opens an editor window via the discovered CLI with argv
         let process = Process()
-        process.executableURL = cli
+        process.executableURL = editor.cli
         // A new window on a directory nobody else has open.
         process.arguments = ["-n", directory.path]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         try process.run()
-        process.waitUntilExit()
+        editorCleanup.recordStarted()
+        guard finished.wait(timeout: .now() + 15) == .success else {
+            process.terminate()
+            throw EditorLaunchFailure.timedOut
+        }
+        guard process.terminationStatus == 0 else {
+            throw EditorLaunchFailure.failed(process.terminationStatus)
+        }
+        editorCleanup.recordSucceeded()
     }
 
     /// Opens two owned worktrees with the same basename in a real editor and
@@ -424,24 +465,18 @@ final class NavigationLiveHarnessTests: XCTestCase {
     /// exact owned path; project-name evidence alone is never enough.
     func testSameNamedEditorWorktreesRefuseExactReuse() async throws {
         let editor = try Self.selectedEditorCLI()
-        let marker = "aismnav\(UUID().uuidString.prefix(8).lowercased())"
+        let marker = "aismnav\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+        defer { closeHarnessEditorWindows(bundleID: editor.bundleID, marker: marker) }
         let expectedWorkspace = root.appendingPathComponent("wt-a/\(marker)")
         for parent in ["wt-a", "wt-b"] {
             try openEditorWindow(
-                cli: editor.cli,
+                editor: editor,
                 at: root.appendingPathComponent("\(parent)/\(marker)"))
-        }
-        defer {
-            let survivors = closeHarnessEditorWindows(
-                bundleID: editor.bundleID, marker: marker)
-            XCTAssertEqual(
-                survivors, 0,
-                "collision preflight must clean up only its owned windows")
         }
 
         let profile = try XCTUnwrap(HostCatalog.profile(bundleID: editor.bundleID))
         var ours: [RawWindowFacts] = []
-        for _ in 0..<8 {
+        for _ in 0..<Self.editorInventoryAttempts {
             try await Task.sleep(nanoseconds: 800_000_000)
             let pids = HostAdapters.runningPIDs(bundleID: editor.bundleID)
             let adapter = HostAdapters.make(
@@ -450,8 +485,8 @@ final class NavigationLiveHarnessTests: XCTestCase {
                 budget: AXBudget(perCall: 0.3, perScan: 3))
             {
                 ours = facts.filter {
-                    ($0.projectName?.contains(marker) ?? false)
-                        || ($0.title?.contains(marker) ?? false)
+                    EditorCleanupCheck.owns($0.projectName ?? "", marker: marker)
+                        || EditorCleanupCheck.owns($0.title ?? "", marker: marker)
                 }
             }
             if ours.count >= 2 { break }
@@ -549,87 +584,104 @@ final class NavigationLiveHarnessTests: XCTestCase {
         }
     }
 
-    /// Closes exactly the windows this harness opened, by pressing their own
-    /// close button.
-    ///
-    /// Terminating the process would be wrong: a VS Code family editor opens
-    /// new windows inside the ALREADY RUNNING process, so `terminate()` would
-    /// take the user's real windows and their unsaved work with it. Matching on
-    /// a per-run marker folder makes a wrong match impossible.
-    /// Returns the number of harness windows still open, or -1 when that
-    /// cannot be determined.
-    ///
-    /// The distinction matters: this used to return 0 both when everything was
-    /// closed AND when AX happened to report nothing at all, and the caller
-    /// asserted on that 0. A run where the editor's AX was briefly unavailable
-    /// therefore reported a clean cleanup while leaving windows behind. It left
-    /// eighteen of them before this was noticed.
-    @discardableResult
-    private func closeHarnessEditorWindows(bundleID: String, marker: String) -> Int {
-        // Retry: closing a window re-lays out the remaining ones, so a single
-        // pass over a stale element list leaves survivors behind. Observed
-        // exactly that on VS Code 1.130, which kept one window open.
-        // Was AX able to see this app's windows at all during cleanup? If it
-        // never was, "nothing left" is not a finding, it is a blind spot.
-        var everSawAnyWindow = false
-        for _ in 0..<8 {
-            if !allWindows(bundleID: bundleID).isEmpty { everSawAnyWindow = true }
-            let remaining = harnessWindows(bundleID: bundleID, marker: marker)
-            if remaining.isEmpty { return everSawAnyWindow ? 0 : -1 }
-            for window in remaining {
-                var buttonValue: CFTypeRef?
-                guard
-                    AXUIElementCopyAttributeValue(
-                        window, kAXCloseButtonAttribute as CFString, &buttonValue) == .success,
-                    let button = buttonValue
-                else { continue }
-                AXUIElementPerformAction(
-                    button as! AXUIElement, kAXPressAction as CFString)
-            }
-            Thread.sleep(forTimeInterval: 0.4)
-        }
-        let left = harnessWindows(bundleID: bundleID, marker: marker).count
-        return left == 0 && !everSawAnyWindow ? -1 : left
+    private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+        return value
     }
 
-    private func allWindows(bundleID: String) -> [AXUIElement] {
-        var result: [AXUIElement] = []
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
-            let element = AXUIElementCreateApplication(app.processIdentifier)
-            var value: CFTypeRef?
-            if AXUIElementCopyAttributeValue(
-                element, kAXWindowsAttribute as CFString, &value) == .success,
-                let windows = value as? [AXUIElement]
+    private func children(_ element: AXUIElement) -> [AXUIElement] {
+        attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+
+    private func windowMenu(_ app: AXUIElement) -> [AXUIElement]? {
+        guard let bar = attribute(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
+        let menus = children(bar as! AXUIElement).filter {
+            WindowMenuMatching.windowMenuTitles.contains(attribute($0, kAXTitleAttribute) as? String ?? "")
+        }
+        guard menus.count == 1, let menu = children(menus[0]).first else { return nil }
+        let items = children(menu)
+        return items.isEmpty ? nil : items
+    }
+
+    private func closeHarnessEditorWindows(bundleID: String, marker: String) {
+        guard editorCleanup.started > 0 else { return }
+        func owned(_ element: AXUIElement) -> Bool {
+            guard let title = attribute(element, kAXTitleAttribute) as? String else { return false }
+            return EditorCleanupCheck.owns(title, marker: marker)
+        }
+        func total(_ counts: [Int?]) -> Int? {
+            guard counts.allSatisfy({ $0 != nil }) else { return nil }
+            return counts.compactMap { $0 }.reduce(0, +)
+        }
+        // Allow late requests the same discovery interval as the measurement,
+        // then reserve a separate bounded interval for closing owned windows.
+        let discoveryAttempts = Self.editorInventoryAttempts * 2
+        for attempt in 0..<(discoveryAttempts + 32) {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.4) }
+            let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            let inventories = apps.map { running in
+                let app = AXUIElementCreateApplication(running.processIdentifier)
+                AXUIElementSetMessagingTimeout(app, 0.3)
+                let windows = (attribute(app, kAXWindowsAttribute) as? [AXUIElement])?.filter(owned)
+                let items = windowMenu(app)?.filter(owned)
+                return (app: app, windows: windows, items: items)
+            }
+            let discoveryExpired = attempt >= discoveryAttempts
+            if editorCleanup.finished(
+                windows: total(inventories.map { $0.windows?.count }),
+                menu: total(inventories.map { $0.items?.count }),
+                discoveryExpired: discoveryExpired)
             {
-                result.append(contentsOf: windows)
+                return
             }
-        }
-        return result
-    }
-
-    /// Windows whose title carries this run's marker. The marker is a random
-    /// per-run token, so it cannot match anything the user opened.
-    private func harnessWindows(bundleID: String, marker: String) -> [AXUIElement] {
-        var result: [AXUIElement] = []
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
-            let element = AXUIElementCreateApplication(app.processIdentifier)
-            var value: CFTypeRef?
-            guard
-                AXUIElementCopyAttributeValue(
-                    element, kAXWindowsAttribute as CFString, &value) == .success,
-                let windows = value as? [AXUIElement]
-            else { continue }
-            for window in windows {
-                var titleValue: CFTypeRef?
-                if AXUIElementCopyAttributeValue(
-                    window, kAXTitleAttribute as CFString, &titleValue) == .success,
-                    let title = titleValue as? String, title.contains(marker)
-                {
-                    result.append(window)
+            guard editorCleanup.sawAll || discoveryExpired else { continue }
+            for inventory in inventories {
+                var target = inventory.windows?.first
+                if target == nil, let item = inventory.items?.first {
+                    guard AXUIElementPerformAction(item, kAXPressAction as CFString) == .success else { continue }
+                    for _ in 0..<4 {
+                        Thread.sleep(forTimeInterval: 0.15)
+                        if let focused = attribute(inventory.app, kAXFocusedWindowAttribute),
+                            CFGetTypeID(focused) == AXUIElementGetTypeID(), owned(focused as! AXUIElement)
+                        {
+                            target = (focused as! AXUIElement)
+                            break
+                        }
+                    }
+                }
+                guard let window = target, owned(window) else { continue }
+                if children(window).contains(where: { attribute($0, kAXRoleAttribute) as? String == kAXSheetRole }) {
+                    if bundleID == "com.microsoft.VSCode" {
+                        _ = confirmAssistantCloseIfPresent(window, marker: marker)
+                    }
+                } else if let button = attribute(window, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() {
+                    AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
                 }
             }
         }
-        return result
+        XCTFail("Could not verify editor cleanup for \(editorCleanup.started) started launches with marker \(marker)")
+    }
+
+    private func confirmAssistantCloseIfPresent(_ window: AXUIElement, marker: String) -> Bool {
+        func descendants(_ element: AXUIElement, depth: Int) -> [AXUIElement] {
+            guard depth < 6 else { return [] }
+            return [element] + children(element).flatMap { descendants($0, depth: depth + 1) }
+        }
+        guard !marker.isEmpty,
+            let title = attribute(window, kAXTitleAttribute) as? String, EditorCleanupCheck.owns(title, marker: marker)
+        else { return false }
+        let sheets = children(window).filter { attribute($0, kAXRoleAttribute) as? String == kAXSheetRole }
+        guard sheets.count == 1, let sheet = sheets.first else { return false }
+        let elements = descendants(sheet, depth: 0)
+        let texts = elements.filter { attribute($0, kAXRoleAttribute) as? String == kAXStaticTextRole }
+            .compactMap { attribute($0, kAXValueAttribute) as? String }.filter { !$0.isEmpty }
+        let buttons = elements.filter { attribute($0, kAXRoleAttribute) as? String == kAXButtonRole }
+        guard texts == ["Möchten Sie den Assistenten wirklich schließen?"], buttons.count == 2,
+            buttons.contains(where: { attribute($0, kAXTitleAttribute) as? String == "Abbrechen" }),
+            let close = buttons.first(where: { attribute($0, kAXTitleAttribute) as? String == "Fenster schließen" })
+        else { return false }
+        return AXUIElementPerformAction(close, kAXPressAction as CFString) == .success
     }
 
     /// The measurement Phase 5 exists for: Accessibility fails outright on
@@ -638,16 +690,13 @@ final class NavigationLiveHarnessTests: XCTestCase {
     func testEditorCLIAndWindowMenuChannelsReportSeparately() async throws {
         let editor = try Self.selectedEditorCLI()
         let bundleID = editor.bundleID
-        let marker = "aismnav\(UUID().uuidString.prefix(8).lowercased())"
+        let marker = "aismnav\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+        defer { closeHarnessEditorWindows(bundleID: editor.bundleID, marker: marker) }
         var folders: [URL] = []
         for suffix in ["a", "b"] {
             let folder = root.appendingPathComponent("\(suffix)/\(marker)")
-            try openEditorWindow(cli: editor.cli, at: folder)
+            try openEditorWindow(editor: editor, at: folder)
             folders.append(folder)
-        }
-        defer {
-            let survivors = closeHarnessEditorWindows(bundleID: bundleID, marker: marker)
-            XCTAssertEqual(survivors, 0)
         }
         try await Task.sleep(nanoseconds: 3_500_000_000)
 
@@ -655,6 +704,7 @@ final class NavigationLiveHarnessTests: XCTestCase {
         // ALL pids of the bundle, not just the first: an Electron editor runs
         // several processes and the windows do not all belong to the first one.
         let pids = HostAdapters.runningPIDs(bundleID: bundleID)
+        try XCTSkipUnless(pids.count == 1, "Editor instance became ambiguous")
         let pid = try XCTUnwrap(pids.first)
         let adapter = HostAdapters.make(profile: profile, bundleID: bundleID, pids: { pids })
         // Enumeration is retried: a backgrounded Chromium publishes no AX tree
@@ -663,14 +713,14 @@ final class NavigationLiveHarnessTests: XCTestCase {
         for _ in 0..<5 {
             if case .success(let found) = adapter.enumerateWindows(
                 budget: AXBudget(perCall: 0.3, perScan: 3)),
-                found.contains(where: { $0.title?.contains(marker) ?? false })
+                found.contains(where: { EditorCleanupCheck.owns($0.title ?? "", marker: marker) })
             {
                 facts = found
                 break
             }
             try await Task.sleep(nanoseconds: 800_000_000)
         }
-        let ours = facts.filter { ($0.title?.contains(marker) ?? false) }
+        let ours = facts.filter { (EditorCleanupCheck.owns($0.title ?? "", marker: marker)) }
         try XCTSkipUnless(ours.count >= 2, "need two harness windows, saw \(ours.count)")
 
         // Each folder addresses exactly one of the two windows.
@@ -715,7 +765,8 @@ final class NavigationLiveHarnessTests: XCTestCase {
     func testFullClickPathEndsVerifiedOnAnElectronHost() async throws {
         let editor = try Self.selectedEditorCLI()
         let bundleID = editor.bundleID
-        let marker = "aismnav\(UUID().uuidString.prefix(8).lowercased())"
+        let marker = "aismnav\(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased())"
+        defer { closeHarnessEditorWindows(bundleID: editor.bundleID, marker: marker) }
         // DISTINCT folder names on purpose. Window-server identity is
         // (pid, title), so two windows showing the same folder name collapse
         // onto one token. That is the worktree-collision case, and the
@@ -725,33 +776,14 @@ final class NavigationLiveHarnessTests: XCTestCase {
         var folders: [URL] = []
         for suffix in ["a", "b"] {
             let folder = root.appendingPathComponent("\(marker)\(suffix)")
-            try openEditorWindow(cli: editor.cli, at: folder)
+            try openEditorWindow(editor: editor, at: folder)
             folders.append(folder)
-        }
-        // Only assert a clean close when the click path actually ran. A skip
-        // for "only one window published" must still close what it can, but
-        // must not turn an environment skip into a hard failure (observed:
-        // VS Code 1.131 published one harness window; defer XCTAssert then
-        // failed on the leftover while the measurement never started).
-        var exercisedClickPath = false
-        defer {
-            var left = closeHarnessEditorWindows(bundleID: bundleID, marker: marker)
-            if left > 0 {
-                // usleep: Thread.sleep is unavailable from async contexts (Swift 6).
-                usleep(600_000)
-                left = closeHarnessEditorWindows(bundleID: bundleID, marker: marker)
-            }
-            if exercisedClickPath {
-                XCTAssertEqual(
-                    left, 0,
-                    "cleanup must both succeed AND be able to prove it")
-            }
         }
         // VS Code can take several seconds before both new windows appear in
         // WindowServer/AX inventories on a busy machine.
         var ours: [RawWindowFacts] = []
         let profile = try XCTUnwrap(HostCatalog.profile(bundleID: bundleID))
-        for _ in 0..<8 {
+        for _ in 0..<Self.editorInventoryAttempts {
             try await Task.sleep(nanoseconds: 800_000_000)
             var facts = HostAdapters.permissionFreeWindowInventories()
                 .filter { $0.host.bundleID == bundleID }
@@ -768,11 +800,10 @@ final class NavigationLiveHarnessTests: XCTestCase {
                 facts.map { ($0.windowToken.rawValue, $0) },
                 uniquingKeysWith: { _, newer in newer }
             ).values.map { $0 }
-            ours = facts.filter { ($0.title?.contains(marker) ?? false) }
+            ours = facts.filter { (EditorCleanupCheck.owns($0.title ?? "", marker: marker)) }
             if ours.count >= 2 { break }
         }
         try XCTSkipUnless(ours.count >= 2, "need two harness windows, saw \(ours.count)")
-        exercisedClickPath = true
         let pid = try XCTUnwrap(ours.first?.pid)
         print("PHASE8 \(editor.hostID) owned candidates: \(ours.count)")
         XCTAssertEqual(
@@ -783,7 +814,7 @@ final class NavigationLiveHarnessTests: XCTestCase {
         var observedCount = 0
         for folder in folders {
             let name = folder.lastPathComponent
-            guard let fact = ours.first(where: { $0.title?.contains(name) ?? false }) else {
+            guard let fact = ours.first(where: { EditorCleanupCheck.owns($0.title ?? "", marker: name) }) else {
                 XCTFail("no window names \(name)")
                 continue
             }

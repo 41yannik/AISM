@@ -123,12 +123,12 @@ final class LifecycleCoordinatorTests: XCTestCase {
         // Before the 5 min TTL: reconciliation tick does nothing.
         var events = coordinator.handle(
             .reconciliationTick, sessions: [suspect],
-            now: base.addingTimeInterval(299))
+            now: base.addingTimeInterval(299.999))
         XCTAssertTrue(events.isEmpty)
-        // After the TTL: endedByReconciliation.
+        // At the TTL: endedByReconciliation.
         events = coordinator.handle(
             .reconciliationTick, sessions: [suspect],
-            now: base.addingTimeInterval(301))
+            now: base.addingTimeInterval(300))
         XCTAssertEqual(events.map(\.kind), [.endedByReconciliation])
     }
 
@@ -303,14 +303,36 @@ extension LifecycleCoordinatorTests {
 
         let tooEarly = coordinator.handle(
             .reconciliationTick, sessions: [session],
-            now: since.addingTimeInterval(3 * 3600))
-        XCTAssertTrue(tooEarly.isEmpty, "4 h is the unverifiable window, not 3 h")
+            now: since.addingTimeInterval(4 * 3600 - 0.001))
+        XCTAssertTrue(tooEarly.isEmpty, "the session must remain stale until the exact deadline")
 
         let later = coordinator.handle(
             .reconciliationTick, sessions: [session],
-            now: since.addingTimeInterval(4 * 3600 + 1))
+            now: since.addingTimeInterval(4 * 3600))
         XCTAssertEqual(later.count, 1)
         XCTAssertEqual(later.first?.kind, .endedByReconciliation)
+    }
+
+    func testReconciliationEndsAtCustomPolicyBoundaries() {
+        var policy = ProjectionPolicy()
+        policy.staleToEndedByReconciliation = 12
+        policy.unverifiableStaleToEnded = 30
+        let bound = snapshot(
+            "bound", .staleSuspected(reason: .processMissing, since: base),
+            process: ProcessIdentity(pid: 42, startTimeMicros: 7))
+        let unbound = snapshot("unbound", .staleSuspected(reason: .recovery, since: base), process: nil)
+
+        for (session, threshold) in [(bound, 12.0), (unbound, 30.0)] {
+            var coordinator = LifecycleCoordinator(policy: policy)
+            XCTAssertTrue(
+                coordinator.handle(
+                    .reconciliationTick, sessions: [session], now: base.addingTimeInterval(threshold - 0.001)
+                ).isEmpty)
+            let events = coordinator.handle(
+                .reconciliationTick, sessions: [session], now: base.addingTimeInterval(threshold))
+            XCTAssertEqual(events.map(\.kind), [.endedByReconciliation])
+            XCTAssertEqual(events.first?.observation.key, session.key)
+        }
     }
 
     /// With an identity the process check is authoritative, and a recovery

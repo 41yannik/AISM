@@ -39,6 +39,15 @@ public struct SensorID: Hashable, Codable, Equatable, Sendable, Comparable {
         self.instance = instance
     }
 
+    public static let processLifecycle = SensorID(kind: .process, instance: "lifecycle")
+    public static let unboundLifecycle = SensorID(kind: .system, instance: "lifecycle")
+
+    /// Kernel-confirmed loss of the exact bound AGY process generation.
+    public static let confirmedProcessExit = SensorID(kind: .process, instance: "confirmed-exit")
+    /// A Codex process was observed holding this exact rollout while the last
+    /// structural turn marker still indicated work. Presence only, not status.
+    public static let verifiedOpenRollout = SensorID(kind: .localArtifact, instance: "open-rollout")
+
     public var storageKey: String { "\(kind.rawValue):\(instance)" }
 
     public static func < (lhs: SensorID, rhs: SensorID) -> Bool {
@@ -581,6 +590,9 @@ public enum FusionEngine {
         }
         let exactKinds: Set<SensorKind> = [.runtimeAPI, .nativeHook, .openTelemetry]
         let honest = ledger.values.filter { entry in
+            // Holding a rollout preserves presentation of an uncertain row,
+            // but says nothing about whether the provider ended its session.
+            if entry.sensor == .verifiedOpenRollout { return false }
             if case .live = entry.assessment, entry.sensor.kind != .nativeHook {
                 return now.timeIntervalSince(entry.observedAt)
                     >= -ProjectionPolicy.backgroundClockSkewTolerance

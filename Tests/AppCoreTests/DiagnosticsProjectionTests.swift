@@ -45,6 +45,20 @@ final class DiagnosticsProjectionTests: XCTestCase {
         XCTAssertEqual(ids, ["server", "fusion", "sensors", "health", "windows"])
     }
 
+    func testVisibilitySectionIncludesAllReasonsInDeterministicOrder() {
+        let counts = [
+            "codex": [
+                "visible": 1, "unusedPrompt": 2, "confirmedProcessLoss": 3,
+                "processMissing": 4, "finishedTimeout": 5, "unverifiable": 6,
+                "expired": 7, "closed": 8, "futureReason": 9,
+            ]
+        ]
+        let section = DiagnosticsProjection.visibilitySection(counts)
+        XCTAssertEqual(section.rows.map(\.value), (1...9).map(String.init))
+        XCTAssertEqual(section.rows.last?.label, "Codex · Weiterer Grund")
+        XCTAssertFalse(section.rows.contains { $0.label.contains("futureReason") })
+    }
+
     func testServerSectionDelegatesToDiagnosticsModel() {
         let expected = diagnostics().displayLines(now: now)
         let rows = sections().first { $0.id == "server" }!.rows

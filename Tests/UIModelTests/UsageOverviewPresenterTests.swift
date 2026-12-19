@@ -237,9 +237,14 @@ final class UsageOverviewPresenterTests: XCTestCase {
                     UsageWindow(validatedPercent: used, windowMinutes: 300)))
         }
         XCTAssertEqual(try value(99.9), "0,1 % übrig")
+        XCTAssertEqual(try value(99.95), "0,1 % übrig")
         XCTAssertEqual(try value(99.96), "0 % übrig")
         XCTAssertEqual(try value(100), "0 % übrig")
         let now = Date()
+        let boundary = try XCTUnwrap(UsageWindow(validatedPercent: 99.95, windowMinutes: 300))
+        XCTAssertFalse(UsageValueFormatter.isExhausted(boundary))
+        let metric = try windowMetric(boundary, observedAt: now, now: now)
+        XCTAssertGreaterThan(try XCTUnwrap(metric.remainingFraction), 0)
         let nearlyFull = try XCTUnwrap(UsageWindow(validatedPercent: 99.96, windowMinutes: 300))
         XCTAssertEqual(try windowMetric(nearlyFull, observedAt: now, now: now).remainingFraction, 0)
     }

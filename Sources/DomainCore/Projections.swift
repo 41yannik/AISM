@@ -202,20 +202,32 @@ public enum SessionSort {
         now: Date = Date(),
         policy: ProjectionPolicy = ProjectionPolicy()
     ) -> Bool {
-        if session.lifecycle == .closed { return false }
+        hiddenReason(session, now: now, policy: policy) == nil
+    }
+
+    public enum HiddenReason: String, Sendable {
+        case closed, finishedTimeout, confirmedProcessLoss, processMissing, unverifiable, expired
+    }
+
+    /// The CLI and the UI share the same boundaries and evaluation order.
+    public static func hiddenReason(
+        _ session: EffectiveSession, now: Date, policy: ProjectionPolicy = ProjectionPolicy()
+    ) -> HiddenReason? {
+        if session.lifecycle == .closed { return .closed }
         if session.lifecycle == .live,
             presentsFinishedTurn(session),
             now.timeIntervalSince(session.activityChangedAt) >= policy.finishedHideAfter,
             !isBackgroundActive(session, now: now, policy: policy)
         {
-            return false
+            return .finishedTimeout
         }
+        if session.lifecycle == .stale, session.hasConfirmedProcessLoss { return .confirmedProcessLoss }
         if session.lifecycle == .stale,
             session.staleReason == .processMissing,
             let since = session.staleSince,
             now.timeIntervalSince(since) >= policy.processMissingHideAfter
         {
-            return false
+            return .processMissing
         }
         // Unverifiable stale: wake/recovery (or any non-processMissing stale)
         // without process identity hides after unverifiableStaleHideAfter.
@@ -225,7 +237,7 @@ public enum SessionSort {
             let since = session.staleSince,
             now.timeIntervalSince(since) >= policy.unverifiableStaleHideAfter
         {
-            return false
+            return .unverifiable
         }
         // Expiry-stale backstop: FusionEngine's reason==.expired demotion
         // yields lifecycle==.stale with no StaleReason (staleSince is nil).
@@ -237,8 +249,15 @@ public enum SessionSort {
             session.fusionDecision.reason == .expired,
             now.timeIntervalSince(session.lastObservedAt) >= policy.unverifiableStaleHideAfter
         {
-            return false
+            // An open Codex rollout confirms the session still exists, even
+            // when no status witness is fresh enough to claim working. Keep
+            // the expired/uncertain row only while that separate proof lasts.
+            if let presence = session.verifiedOpenRolloutAt {
+                let age = now.timeIntervalSince(presence)
+                if age >= 0, age <= policy.localStoreConfidenceDecay { return nil }
+            }
+            return .expired
         }
-        return true
+        return nil
     }
 }

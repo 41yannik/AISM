@@ -40,6 +40,140 @@ final class AntigravityLocalSourceTests: XCTestCase {
 
     // MARK: AntigravityLocalSource
 
+    func testOverflowPollsBoundReadsAndEventuallyReachOlderWork() {
+        for index in 0..<100 {
+            addBrainSession(
+                sessionID: "work-\(index)",
+                lines: [["type": "USER_INPUT", "created_at": "2026-07-26T11:58:00Z"]],
+                modifiedAt: now.addingTimeInterval(-Double(index)))
+        }
+        let source = AntigravityLocalSource(home: home, fileSystem: fs.system)
+        var seen = Set<SessionKey>()
+        for tick in 0..<5 {
+            let before = fs.tailReadCalls
+            let poll = source.scanForPoll(now: now.addingTimeInterval(Double(tick)), previous: [:])
+            seen.formUnion(poll.status.sessions.map(\.key))
+            _ = poll.usage(.empty)
+            XCTAssertLessThanOrEqual(fs.tailReadCalls - before, 32)
+        }
+        XCTAssertEqual(seen.count, 100)
+        XCTAssertEqual(fs.tailReadCalls, 100)
+    }
+
+    func testChangedCachedSessionRefreshesFairlyDuringPersistentOverflow() throws {
+        let count = 320
+        for index in 0..<count {
+            addBrainSession(
+                sessionID: "work-\(index)",
+                lines: [["type": "USER_INPUT", "created_at": "2026-07-26T11:58:00Z"]],
+                modifiedAt: now.addingTimeInterval(-Double(index)))
+        }
+        let refreshedKey = SessionKey(provider: "antigravity", providerSessionID: "work-0")
+        let deferredKey = SessionKey(provider: "antigravity", providerSessionID: "work-319")
+        let previous = [
+            refreshedKey.storageKey: try XCTUnwrap(fs.system.attributes(transcriptURL(sessionID: "work-0"))),
+            deferredKey.storageKey: try XCTUnwrap(fs.system.attributes(transcriptURL(sessionID: "work-319"))),
+        ]
+        let quota = AntigravityQuotaSnapshot(
+            observedAt: now.timeIntervalSince1970, planTier: .pro,
+            windows: [.init(minutes: 300, usedPercent: 40, resetsAt: nil)])
+        fs.addFile(AntigravityQuotaFile.url(home: home), try JSONEncoder().encode(quota))
+        let source = AntigravityLocalSource(home: home, fileSystem: fs.system)
+        var seen = Set<SessionKey>()
+        for tick in 0..<12 {
+            let stamp = now.addingTimeInterval(Double(tick))
+            if tick >= 9 {
+                addBrainSession(
+                    sessionID: "work-0",
+                    lines: [["type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-07-26T11:59:00Z"]],
+                    modifiedAt: stamp)
+            }
+            let reads = fs.tailReadCalls
+            let poll = source.scanForPoll(now: stamp, previous: tick >= 9 ? previous : [:])
+            let usage = poll.usage(.empty)
+            seen.formUnion(poll.status.sessions.map(\.key))
+            XCTAssertLessThanOrEqual(fs.tailReadCalls - reads, AntigravityLocalSource.maxSessions)
+            XCTAssertEqual(poll.status.diagnostics.transcriptsRead, fs.tailReadCalls - reads)
+            if tick >= 9 {
+                XCTAssertEqual(poll.status.sessions.first { $0.key == refreshedKey }?.phase, .turnFinished)
+                XCTAssertFalse(poll.status.deferredSessions.contains(refreshedKey))
+                XCTAssertNotNil(usage.samples[deferredKey.storageKey])
+            }
+        }
+        XCTAssertEqual(seen.count, count)
+    }
+
+    func testOverflowRetainsChildLinkAndInvalidatesChangedTranscript() throws {
+        let parent = "parent"
+        let child = "child"
+        let childKey = SessionKey(provider: "antigravity", providerSessionID: child)
+        addBrainSession(
+            sessionID: parent,
+            lines: [
+                [
+                    "type": "PLANNER_RESPONSE", "created_at": "2026-07-26T11:58:00Z",
+                    "tool_calls": [["name": "send_message", "args": ["Recipient": child]]],
+                ]
+            ])
+        addBrainSession(sessionID: child, lines: [["type": "USER_INPUT"]])
+        let source = AntigravityLocalSource(home: home, fileSystem: fs.system)
+        XCTAssertTrue(source.scanForPoll(now: now, previous: [:]).status.excludedSessions.contains(childKey))
+
+        for index in 0..<40 {
+            addBrainSession(
+                sessionID: "new-\(index)", lines: [["type": "USER_INPUT"]],
+                modifiedAt: now.addingTimeInterval(-1))
+        }
+        let first = source.scanForPoll(now: now, previous: [:]).status
+        XCTAssertTrue(first.deferredSessions.contains(childKey))
+        let second = source.scanForPoll(now: now, previous: [:]).status
+        XCTAssertTrue(second.excludedSessions.contains(childKey))
+        XCTAssertFalse(second.sessions.contains { $0.key == childKey })
+
+        let before = fs.tailReadCalls
+        addBrainSession(
+            sessionID: "new-0",
+            lines: [
+                [
+                    "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-07-26T11:59:00Z",
+                ]
+            ], modifiedAt: now)
+        let updated = source.scanForPoll(now: now, previous: [:]).status
+        XCTAssertEqual(fs.tailReadCalls - before, 1)
+        XCTAssertEqual(updated.sessions.first { $0.key.providerSessionID == "new-0" }?.phase, .turnFinished)
+    }
+
+    func testKnownDeferredChildKeepsQuietParentInOverflowRoster() {
+        let parentKey = SessionKey(provider: "antigravity", providerSessionID: "parent")
+        let childKey = SessionKey(provider: "antigravity", providerSessionID: "child")
+        addBrainSession(
+            sessionID: "parent",
+            lines: [
+                [
+                    "type": "PLANNER_RESPONSE", "created_at": "2026-07-26T11:58:00Z",
+                    "tool_calls": [["name": "send_message", "args": ["Recipient": "child"]]],
+                ]
+            ], modifiedAt: now)
+        let childAt = now.addingTimeInterval(-30)
+        addBrainSession(sessionID: "child", lines: [["type": "USER_INPUT"]], modifiedAt: childAt)
+        let source = AntigravityLocalSource(home: home, fileSystem: fs.system)
+        _ = source.scanForPoll(now: now, previous: [:])
+        for index in 0..<40 {
+            addBrainSession(sessionID: "other-\(index)", lines: [["type": "USER_INPUT"]], modifiedAt: now.addingTimeInterval(-1))
+        }
+        let overflow = source.scanForPoll(now: now, previous: [:]).status
+        XCTAssertTrue(overflow.deferredSessions.contains(childKey))
+        XCTAssertEqual(overflow.sessions.first { $0.key == parentKey }?.backgroundActivityAt, childAt)
+
+        let later = now.addingTimeInterval(AntigravityLocalSource.defaultLivenessWindow + 1)
+        addBrainSession(sessionID: "child", lines: [["type": "USER_INPUT"]], modifiedAt: later)
+        for index in 0..<40 {
+            addBrainSession(sessionID: "other-\(index)", lines: [["type": "USER_INPUT"]], modifiedAt: later)
+        }
+        let stillPresent = source.scanForPoll(now: later, previous: [:]).status
+        XCTAssertEqual(stillPresent.sessions.first { $0.key == parentKey }?.backgroundActivityAt, later)
+    }
+
     func testScansAllThreeBrainDirectoriesAndMapsStructuralPhases() throws {
         addBrainSession(
             root: ".gemini/antigravity/brain",
@@ -234,6 +368,8 @@ final class AntigravityLocalSourceTests: XCTestCase {
 
         let source = AntigravityLocalSource(home: tempHome, fileSystem: .live)
         let usage = source.scanUsage(now: now, previous: .empty)
+        let poll = source.scanForPoll(now: now, previous: [:])
+        XCTAssertEqual(poll.usage(.empty).samples, usage.samples)
         XCTAssertTrue(usage.sourceReadable)
         let sample = try XCTUnwrap(usage.samples["antigravity#ag-live-1"])
         XCTAssertEqual(sample.derivedAccountMode, .subscription)
@@ -251,5 +387,40 @@ final class AntigravityLocalSourceTests: XCTestCase {
         XCTAssertTrue(AntigravityStatusLineBridge.handlesProvider("agy"))
         XCTAssertFalse(AntigravityStatusLineBridge.handlesProvider("claude-code"))
         XCTAssertFalse(AntigravityStatusLineBridge.handlesProvider(nil))
+    }
+}
+
+extension AntigravityLocalSourceTests {
+    func testDriverSharesRosterAndKeepsUnchangedStatusUncertain() async throws {
+        addBrainSession(sessionID: "sample", lines: [["type": "USER_INPUT", "source": "USER_EXPLICIT"]])
+        let source = AntigravityLocalSource(home: home, fileSystem: fs.system)
+        let status = source.scan(now: now)
+        _ = source.scanUsage(now: now, previous: .empty)
+        XCTAssertEqual(fs.listCalls, 2)
+        XCTAssertEqual(fs.firstLineReadCalls, 2)
+        XCTAssertEqual(fs.tailReadCalls, 2)
+
+        let driver = LocalSourceDriver(
+            sources: [source], snapshot: { .init(known: [], ended: []) },
+            apply: { _ in }, now: { [now] in now })
+        await driver.poll()
+        XCTAssertEqual(fs.listCalls, 3)
+        XCTAssertEqual(fs.firstLineReadCalls, 3)
+        XCTAssertEqual(fs.tailReadCalls, 3)
+
+        let file = transcriptURL(sessionID: "sample")
+        let storageKey = try XCTUnwrap(status.sessions.first?.key.storageKey)
+        let facts = [storageKey: try XCTUnwrap(fs.system.attributes(file))]
+        let unchanged = source.scanForPoll(now: now, previous: facts)
+        let direct = source.scan(now: now, previous: facts)
+        XCTAssertEqual(unchanged.status.sessions, direct.sessions)
+        XCTAssertEqual(unchanged.status.excludedSessions, direct.excludedSessions)
+        XCTAssertEqual(unchanged.status.deferredSessions, direct.deferredSessions)
+        XCTAssertEqual(unchanged.status.diagnostics.transcriptsRead, 1)
+        XCTAssertEqual(direct.diagnostics.transcriptsRead, 0)
+        XCTAssertEqual(unchanged.status.sessions.first?.basis, .unchanged)
+        XCTAssertEqual(unchanged.status.sessions.first?.phase, .indeterminate)
+        _ = unchanged.usage(.empty)
+        XCTAssertEqual(fs.tailReadCalls, 4)
     }
 }

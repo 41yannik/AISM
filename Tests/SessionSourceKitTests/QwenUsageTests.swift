@@ -225,3 +225,51 @@ final class QwenUsageTests: XCTestCase {
         }
     }
 }
+
+extension QwenUsageTests {
+    private final class CountingLocator: RosterSessionProcessLocating, @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls = 0
+        private var startTimes: [Int32: Int64] = [41: 900]
+        var count: Int { lock.withLock { calls } }
+
+        func forgetProcesses() { lock.withLock { startTimes = [:] } }
+
+        func locate(candidates: [RosterProcessCandidate], now: Date) -> [String: ProcessIdentity] {
+            lock.withLock {
+                calls += 1
+                return FakeRosterProcessLocator(startTimes: startTimes).locate(candidates: candidates, now: now)
+            }
+        }
+    }
+
+    func testSharedPollHolderAndUsageParity() throws {
+        let locator = CountingLocator()
+        let source = QwenCodeLocalSource(home: home, fileSystem: fs.system, processLocator: locator)
+        let stale = now.addingTimeInterval(-3600)
+        write("", modifiedAt: stale)
+        fs.addFile(QwenCodeLocalSource.runtimeURL(for: transcriptURL), json: ["pid": 41])
+        let prior = source.scanUsage(now: now, previous: .empty)
+        let ledger = UsageLedger(entries: prior.accumulators)
+        write(assistantLine(prompt: 100, candidates: 10) + "\n", modifiedAt: stale)
+        let facts = [storageKey: try XCTUnwrap(fs.system.attributes(transcriptURL))]
+        let before = locator.count
+        let status = source.scan(now: now, previous: facts)
+        let usage = source.scanUsage(now: now, previous: ledger)
+        XCTAssertEqual(locator.count - before, 2)
+        let shared = source.scanForPoll(now: now, previous: facts)
+        let sharedUsage = shared.usage(ledger)
+        XCTAssertEqual(locator.count - before, 3)
+        XCTAssertEqual(shared.status, status)
+        XCTAssertEqual(shared.status.sessions.first?.basis, .unchanged)
+        XCTAssertEqual(shared.status.sessions.first?.pid, 41)
+        XCTAssertEqual(sharedUsage.samples, usage.samples)
+        XCTAssertEqual(sharedUsage.accumulators, usage.accumulators)
+        XCTAssertEqual(sharedUsage.samples[storageKey]?.totalsByModel["deepseek-v4-pro"]?.inputTokens, 100)
+        locator.forgetProcesses()
+        let next = source.scanForPoll(now: now.addingTimeInterval(1), previous: facts)
+        XCTAssertTrue(next.status.sessions.isEmpty)
+        XCTAssertTrue(next.usage(ledger).accumulators.isEmpty)
+        XCTAssertEqual(locator.count - before, 4)
+    }
+}

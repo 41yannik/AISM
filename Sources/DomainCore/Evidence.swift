@@ -633,6 +633,41 @@ public struct SessionRecordV3: Codable, Equatable, Sendable {
     public var evidence: SessionEvidence
     public var history: BoundedEventHistory
 
+    /// The hook parent, with a matching recorded generation, is the session's
+    /// worker per the relay contract. Recency-only or legacy bindings do not
+    /// qualify for the shorter Antigravity presentation clock.
+    public var hasExactAntigravityProcessBinding: Bool {
+        identity.key.provider == "antigravity"
+            && identity.process != nil
+            && identity.processEvidence?.source == .hook
+            && identity.processEvidence?.confidence == .exact
+            && evidence.metadata.parentPID == identity.process?.pid
+            && evidence.metadata.processTree.first == identity.process?.pid
+    }
+
+    public var hasConfirmedProcessLoss: Bool {
+        guard hasExactAntigravityProcessBinding,
+            case .staleSuspected(reason: .processMissing, _) = evidence.liveness.assessment,
+            let exit = evidence.livenessLedger[SensorID.confirmedProcessExit.storageKey],
+            exit.assessment == evidence.liveness.assessment,
+            let binding = identity.processEvidence
+        else { return false }
+        return exit.observedAt >= binding.observedAt
+    }
+
+    public var verifiedOpenRolloutAt: Date? {
+        guard identity.key.provider == "codex", identity.process != nil,
+            case .live = evidence.liveness.assessment,
+            evidence.providerStatus?.activity == .working,
+            let binding = identity.processEvidence,
+            let presence = evidence.livenessLedger[SensorID.verifiedOpenRollout.storageKey],
+            case .live = presence.assessment,
+            presence.observedAt >= binding.observedAt,
+            presence.ingestSequence >= binding.ingestSequence
+        else { return nil }
+        return presence.observedAt
+    }
+
     public init(identity: SessionIdentity, evidence: SessionEvidence, history: BoundedEventHistory) {
         self.identity = identity
         self.evidence = evidence
@@ -674,6 +709,10 @@ public struct EffectiveSession: Equatable, Sendable {
     public var staleSince: Date?
     /// True when the record carries a process identity for probe-based liveness.
     public var hasProcessIdentity: Bool
+    /// An admitted kernel-confirmed process exit still governs this stale session.
+    public var hasConfirmedProcessLoss: Bool
+    /// Recent session-specific open-rollout evidence, independent of status age.
+    public var verifiedOpenRolloutAt: Date?
     /// Newest sub-agent transcript append, from `MetadataEvidence`. Read by
     /// `SessionSort.isBackgroundActive`; nil for providers without one.
     public var backgroundActivityAt: Date?
@@ -712,7 +751,8 @@ public struct EffectiveSession: Equatable, Sendable {
         hasProcessIdentity: Bool = false,
         backgroundActivityAt: Date? = nil,
         modelIdentity: ModelIdentity? = nil,
-        backgroundCompletionUnverifiedAt: Date? = nil
+        backgroundCompletionUnverifiedAt: Date? = nil,
+        hasConfirmedProcessLoss: Bool = false, verifiedOpenRolloutAt: Date? = nil
     ) {
         self.init(
             key: key,
@@ -749,7 +789,9 @@ public struct EffectiveSession: Equatable, Sendable {
             hasProcessIdentity: hasProcessIdentity,
             backgroundActivityAt: backgroundActivityAt,
             modelIdentity: modelIdentity,
-            backgroundCompletionUnverifiedAt: backgroundCompletionUnverifiedAt)
+            backgroundCompletionUnverifiedAt: backgroundCompletionUnverifiedAt,
+            hasConfirmedProcessLoss: hasConfirmedProcessLoss,
+            verifiedOpenRolloutAt: verifiedOpenRolloutAt)
     }
 
     public init(
@@ -765,7 +807,8 @@ public struct EffectiveSession: Equatable, Sendable {
         hasProcessIdentity: Bool = false,
         backgroundActivityAt: Date? = nil,
         modelIdentity: ModelIdentity? = nil,
-        backgroundCompletionUnverifiedAt: Date? = nil
+        backgroundCompletionUnverifiedAt: Date? = nil,
+        hasConfirmedProcessLoss: Bool = false, verifiedOpenRolloutAt: Date? = nil
     ) {
         self.key = key
         self.cwd = cwd
@@ -787,6 +830,8 @@ public struct EffectiveSession: Equatable, Sendable {
         self.staleReason = staleReason
         self.staleSince = staleSince
         self.hasProcessIdentity = hasProcessIdentity
+        self.hasConfirmedProcessLoss = hasConfirmedProcessLoss
+        self.verifiedOpenRolloutAt = verifiedOpenRolloutAt
         self.backgroundActivityAt = backgroundActivityAt
         self.backgroundCompletionUnverifiedAt = backgroundCompletionUnverifiedAt
         self.modelIdentity = modelIdentity

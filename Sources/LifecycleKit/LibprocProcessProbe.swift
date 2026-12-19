@@ -7,11 +7,21 @@ public struct LibprocProcessProbe: ProcessProbing {
     public init() {}
 
     public func isAlive(_ identity: ProcessIdentity) -> Bool {
-        guard let info = LibprocBSDInfo.read(identity.pid) else { return false }
+        result(for: identity) == .alive
+    }
+
+    public func result(for identity: ProcessIdentity) -> ProcessProbeResult {
+        guard identity.pid > 0, identity.startTimeMicros > 0 else { return .unconfirmed }
+        guard let info = LibprocBSDInfo.read(identity.pid) else {
+            // A failed libproc read alone can mean denial or transient failure.
+            // ESRCH proves absence; EPERM and all other failures leave doubt.
+            return kill(identity.pid, 0) == -1 && errno == ESRCH ? .gone : .unconfirmed
+        }
         let startMicros =
             Int64(info.pbi_start_tvsec) * 1_000_000
             + Int64(info.pbi_start_tvusec)
-        return startMicros == identity.startTimeMicros
+        guard startMicros > 0 else { return .unconfirmed }
+        return startMicros == identity.startTimeMicros ? .alive : .gone
     }
 }
 

@@ -52,6 +52,12 @@ still performs one bounded best-effort delivery and always exits 0, then writes
 exactly `{}` plus one newline. Without the flag the existing relay stdout
 contract remains completely silent.
 
+The relay and explicit event sender allow up to 250 ms for the local
+receiver to answer a readiness probe. This time counts toward the total
+delivery budget. A zero exit code does not confirm delivery. If the
+receiver misses that deadline, the sender drops the event. Use
+`aism self-test` to check the connection independently.
+
 ### `aism emit`
 
 Submits one explicit content-free lifecycle event for a host that cannot forward compatible hook JSON:
@@ -296,3 +302,22 @@ aism: recovery: state.newer-schema-v<N>-<uuid>.json
 Gemeldet werden nur Dateien aus den letzten 24 Stunden; die Dateien selbst
 bleiben erhalten (die fünf jüngsten je Art, siehe
 [Persistence](../modules/persistence.md)).
+
+### Interpreting tracking status JSON
+
+- **shadowVisibility** counts records by provider and default panel decision.
+  Reasons include visible, unusedPrompt, closed, finishedTimeout,
+  confirmedProcessLoss, processMissing, unverifiable and expired. The counts
+  expose no hidden session identifiers or paths.
+- **fusionVisibility** counts the same snapshot with the fusion panel rules.
+  Compare this field when the panel uses fusion. Legacy uses the same
+  population and visibility rules as shadow.
+- **deferredBySource** in each localSource object counts recent sessions
+  outside the source read budget. Check subagentsExcluded separately.
+- **scanPreview** reports selected and deferred totals after removing closed
+  records. **scanPreviewBasis** is `emptyLedger`. This one-shot scan lacks the live queue and Antigravity cache.
+
+The sessions list uses aggregated fusion. The default panel uses the
+shadow rollout and suppresses unused prompts. The command reads persisted
+state, so counts can lag the panel. When the receiver is offline, the
+diagnostic marks live records stale for display.

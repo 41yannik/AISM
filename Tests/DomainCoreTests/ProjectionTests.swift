@@ -140,6 +140,8 @@ final class ProjectionTests: XCTestCase {
         let atBoundary = SessionSort.visibleSorted(
             [session], now: since.addingTimeInterval(90), policy: policy)
         XCTAssertTrue(atBoundary.isEmpty)
+        XCTAssertNil(SessionSort.hiddenReason(session, now: since.addingTimeInterval(89)))
+        XCTAssertEqual(SessionSort.hiddenReason(session, now: since.addingTimeInterval(90)), .processMissing)
     }
 
     func testProcessMissingStillVisibleBeforeHideWindow() {

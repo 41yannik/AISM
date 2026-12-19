@@ -76,6 +76,22 @@ final class RelayTests: XCTestCase {
         }
     }
 
+    func testExplicitClaudeEventSurvivesAForeignHookParent() async throws {
+        server = EventSocketServer(socketPath: socketPath, store: store)
+        try server.start()
+        let code = Relay.runExplicit(
+            input: hookJSON("UserPromptSubmit"), socketPath: socketPath, provider: "claude-code",
+            inspect: {
+                ProcessEnrichment(
+                    parentPID: 42, processTree: [42, 41], tty: nil,
+                    ancestorNames: ["cursor helper (plugin)", "cursor"])
+            })
+        XCTAssertEqual(code, 0)
+        await waitUntil("Explicit provider selection must override hook ancestry") {
+            await self.activity(self.store.snapshot(), "claude-code#sess-relay") == .working
+        }
+    }
+
     func testRelayWithoutServerExitsZeroWithinDeadline() {
         let start = Date()
         let code = Relay.run(

@@ -549,6 +549,96 @@ final class ReducerTests: XCTestCase {
         XCTAssertEqual(s.closedAt, Date(timeIntervalSince1970: 1_000_050))
     }
 
+    func testExactSessionEndSupersedesNewerWeakLiveness() throws {
+        for provider in ["claude-code", "codex", "antigravity"] {
+            for source in [EventSource.system, .localStore] {
+                let sessionKey = SessionKey(provider: provider, providerSessionID: "delayed-end")
+                let events = [
+                    hookEvent(.userPromptSubmit, at: 100),
+                    hookEvent(.livenessConfirmed, at: 120, source: source), hookEvent(.sessionEnd, at: 110),
+                ].map {
+                    var event = $0
+                    event.observation.key = sessionKey
+                    return event
+                }
+                let record = try XCTUnwrap(stateAfter(events).sessions[sessionKey.storageKey])
+                XCTAssertEqual(record.evidence.metadata.closedAt, Date(timeIntervalSince1970: 110))
+                let now = Date(timeIntervalSince1970: 121)
+                XCTAssertEqual(SessionProjector.projectLegacy(record, now: now).lifecycle, .closed)
+                XCTAssertEqual(SessionProjector.project(record, now: now).lifecycle, .closed)
+            }
+        }
+    }
+
+    func testDelayedEndPreservesNewerAuthoritativeEvidenceOrClosure() throws {
+        let submit = hookEvent(.userPromptSubmit, at: 100)
+        let end = hookEvent(.sessionEnd, at: 110)
+        for source in [EventSource.hook, .runtimeAPI, .openTelemetry] {
+            let newer = hookEvent(.livenessConfirmed, at: 120, source: source)
+            let record = try XCTUnwrap(stateAfter([submit, newer, end]).sessions[key.storageKey])
+            XCTAssertEqual(record.evidence.liveness.assessment, .live)
+            XCTAssertNil(record.evidence.metadata.closedAt)
+        }
+        let reconciled = hookEvent(.endedByReconciliation, at: 120, source: .system)
+        let record = try XCTUnwrap(stateAfter([submit, reconciled, end]).sessions[key.storageKey])
+        let closedAt = Date(timeIntervalSince1970: 120)
+        XCTAssertEqual(record.evidence.liveness.assessment, .ended(reason: .reconciliation, at: closedAt))
+        XCTAssertEqual(record.evidence.metadata.closedAt, closedAt)
+    }
+
+    func testHeuristicEndOnlyClosesWhenItsLivenessIsAccepted() throws {
+        let submit = hookEvent(.userPromptSubmit, at: 100)
+        let probe = hookEvent(.livenessConfirmed, at: 120, source: .system)
+        var end = hookEvent(.sessionEnd, at: 110)
+        end.evidenceConfidence = .heuristic
+        let live = try XCTUnwrap(stateAfter([submit, probe, end]).sessions[key.storageKey])
+        XCTAssertEqual(live.evidence.liveness.assessment, .live)
+        XCTAssertNil(live.evidence.metadata.closedAt)
+        let later = hookEvent(.sessionEnd, at: 130, source: .localStore)
+        let closed = try XCTUnwrap(stateAfter([submit, probe, later]).sessions[key.storageKey])
+        let closedAt = Date(timeIntervalSince1970: 130)
+        XCTAssertEqual(closed.evidence.liveness.assessment, .ended(reason: .sessionEnd, at: closedAt))
+        XCTAssertEqual(closed.evidence.metadata.closedAt, closedAt)
+    }
+
+    func testDelayedEndClearsProbeDoubtAndRejectsLateWeakLedgerWrites() throws {
+        let events = [
+            hookEvent(.userPromptSubmit, at: 100),
+            hookEvent(.processUnconfirmed, at: 115, source: .system),
+            hookEvent(.sessionEnd, at: 110),
+            hookEvent(.livenessConfirmed, at: 120, source: .system),
+        ]
+        let record = try XCTUnwrap(stateAfter(events).sessions[key.storageKey])
+        XCTAssertNil(record.evidence.liveness.processUnconfirmedSince)
+        XCTAssertFalse(
+            record.evidence.livenessLedger.values.contains {
+                $0.observedAt > Date(timeIntervalSince1970: 110)
+            })
+        let now = Date(timeIntervalSince1970: 121)
+        XCTAssertEqual(SessionProjector.project(record, now: now).lifecycle, .closed)
+        XCTAssertEqual(SessionProjector.projectLegacy(record, now: now).lifecycle, .closed)
+    }
+
+    func testLiveEvidenceWinsAtTheSameReconciliationInstant() throws {
+        let state = stateAfter([
+            hookEvent(.userPromptSubmit, at: 400),
+            hookEvent(.endedByReconciliation, at: 400, source: .system),
+        ])
+        let record = try XCTUnwrap(state.sessions[key.storageKey])
+        XCTAssertEqual(record.evidence.liveness.assessment, .live)
+        XCTAssertNil(record.evidence.metadata.closedAt)
+    }
+
+    func testLateReconciliationCannotMarkANewerTurnClosed() throws {
+        let state = stateAfter([
+            hookEvent(.userPromptSubmit, at: 400),
+            hookEvent(.endedByReconciliation, at: 390, source: .system),
+        ])
+        let record = try XCTUnwrap(state.sessions[key.storageKey])
+        XCTAssertEqual(record.evidence.liveness.assessment, .live)
+        XCTAssertNil(record.evidence.metadata.closedAt)
+    }
+
     func testSessionStartReactivatesClosedSession() {
         let state = stateAfter([
             hookEvent(.sessionEnd, at: 1_000_000),
@@ -569,6 +659,59 @@ final class ReducerTests: XCTestCase {
         XCTAssertEqual(s.lifecycle, .live)
         XCTAssertNil(s.closedAt)
         XCTAssertEqual(s.cwd, "/tmp/late-end", "late hooks may still enrich metadata")
+    }
+
+    func testReconciledSessionRejectsLateOrWeakStartWithoutPartialReopen() throws {
+        let closed = stateAfter([
+            hookEvent(.userPromptSubmit, at: 100),
+            hookEvent(.endedByReconciliation, at: 200, source: .system),
+        ])
+        let original = try XCTUnwrap(closed.sessions[key.storageKey])
+        var heuristic = hookEvent(.sessionStart, at: 220)
+        heuristic.evidenceConfidence = .heuristic
+        for start in [
+            hookEvent(.sessionStart, at: 150),
+            hookEvent(.sessionStart, at: 210, source: .localStore), heuristic,
+        ] {
+            let after = try XCTUnwrap(Reducer.reduce(closed, start).sessions[key.storageKey])
+            XCTAssertEqual(after.evidence.metadata.closedAt, original.evidence.metadata.closedAt)
+            XCTAssertEqual(after.evidence.providerStatus, original.evidence.providerStatus)
+            XCTAssertEqual(after.evidence.liveness, original.evidence.liveness)
+        }
+        let rejected = Reducer.reduce(closed, heuristic)
+        let reopened = Reducer.reduce(rejected, hookEvent(.sessionStart, at: 215))
+        XCTAssertNil(reopened.sessions[key.storageKey]?.evidence.metadata.closedAt)
+        XCTAssertEqual(reopened.sessions[key.storageKey]?.evidence.liveness.assessment, .live)
+    }
+
+    func testFreshHookReopensSameSessionAcrossProvidersAndRejectsLateEnd() throws {
+        for provider in ["antigravity", "codex", "claude-code", "grok", "qwen-code", "opencode", "gemini-cli", "kimi-code"] {
+            let sessionKey = SessionKey(provider: provider, providerSessionID: "resume")
+            func send(_ kind: EventKind, _ stamp: TimeInterval, _ pid: Int32) -> SessionEvent {
+                var event = hookEvent(kind, at: stamp)
+                event.observation = SessionObservation(
+                    key: sessionKey, parentPID: pid, processTree: [pid],
+                    processStartTimeMicros: Int64(pid) * 1_000_000)
+                return event
+            }
+            let state = stateAfter([
+                send(.sessionStart, 100, 10), send(.userPromptSubmit, 101, 10),
+                send(.sessionEnd, 110, 10), send(.sessionStart, 120, 20),
+                send(.userPromptSubmit, 122, 20), send(.sessionEnd, 111, 10),
+            ])
+            let record = try XCTUnwrap(state.sessions[sessionKey.storageKey])
+            XCTAssertEqual(record.identity.process?.pid, 20, provider)
+            XCTAssertNil(record.evidence.metadata.closedAt, provider)
+            let now = Date(timeIntervalSince1970: 123)
+            for session in [
+                SessionProjector.projectLegacy(record, now: now),
+                SessionProjector.project(record, now: now),
+            ] {
+                XCTAssertEqual(session.activity, .working, provider)
+                XCTAssertEqual(session.lifecycle, .live, provider)
+                XCTAssertTrue(SessionSort.shouldPresent(session, now: now), provider)
+            }
+        }
     }
 
     func testLateSessionStartDoesNotReopenNewerClosedSession() {

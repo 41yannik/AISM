@@ -175,7 +175,9 @@ final class DeferredWindowTokenTests: XCTestCase {
         let merged = ElectronWindowSource.supplement(
             axFacts: [fact("ax-1")],
             with: [fact("cg-1"), fact("cg-2")])
-        XCTAssertEqual(merged.map(\.windowToken.rawValue), ["cg-1", "cg-2"])
+        XCTAssertEqual(
+            merged.map(\.windowToken.rawValue), ["cg-1", "cg-2", "ax-1"],
+            "an unpaired AX identity cannot be assigned to either numbered sibling")
     }
 
     // MARK: AX/WindowServer twins

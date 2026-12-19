@@ -174,3 +174,10 @@ enum UsageByteCursor {
 public protocol UsageReportingSource: LocalSessionSource {
     func scanUsage(now: Date, previous: UsageLedger) -> UsageScanResult
 }
+
+/// Supplies a usage scan backed by evidence captured during this poll's status scan.
+protocol PollUsageReportingSource: UsageReportingSource {
+    func scanForPoll(
+        now: Date, previous: KnownFileFacts
+    ) -> (status: ScanResult, usage: (UsageLedger) -> UsageScanResult)
+}

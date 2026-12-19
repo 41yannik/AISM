@@ -163,7 +163,7 @@ public final class HostPumps: @unchecked Sendable {
 
     private func runLocalScan() async {
         guard let localSources else { return }
-        await localSources.poll()
+        guard await localSources.poll() else { return }
 
         let stamp = now()
         let quiet = lock.withLock {
@@ -316,7 +316,7 @@ public final class HostPumps: @unchecked Sendable {
         noteLocalActivity()
         guard
             let task = launchTracked({ [localSources] in
-                await localSources?.poll()
+                _ = await localSources?.poll()
             })
         else { return }
         await task.value

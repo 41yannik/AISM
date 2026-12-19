@@ -956,15 +956,79 @@ final class LocalSourceScannerTests: XCTestCase {
         XCTAssertEqual(output.diagnostics.observedSessions, 10)
     }
 
-    private func capped(id: String, offset: TimeInterval) -> ObservedSession {
+    private func capped(id: String, offset: TimeInterval, phase: TurnPhase = .toolRunning) -> ObservedSession {
         ObservedSession(
             key: SessionKey(provider: "claude-code", providerSessionID: id),
             pid: 4242, processStartTimeMicros: 999_000,
             cwd: "/repo", workspaceRoot: nil, startedAt: base,
-            phase: .toolRunning, phaseAt: base.addingTimeInterval(offset),
+            phase: phase, phaseAt: base.addingTimeInterval(offset),
             transcriptAdvancedAt: base.addingTimeInterval(offset),
             transcriptSize: 100, basis: .structural,
             processTree: [4242, 3000], backgroundActivityAt: nil)
+    }
+
+    func testClosedSessionsCannotSpendTheOnlyScanSlot() {
+        let closed = capped(id: "closed", offset: 10)
+        let active = capped(id: "active", offset: 0)
+        let output = diff(
+            sessions: [closed, active], endedKeys: [closed.key.storageKey],
+            policy: LocalSourcePolicy(maxSessionsPerScan: 1))
+        XCTAssertEqual(Set(output.events.map(\.observation.key)), [active.key])
+        XCTAssertEqual(output.diagnostics.cappedSessions, 0)
+    }
+
+    func testDeferredQueueDropsClosedKeysAndClearsAfterOverload() {
+        let sessions = [capped(id: "first", offset: 1), capped(id: "other", offset: 0)]
+        let blocked = diff(sessions: sessions, policy: LocalSourcePolicy(maxSessionsPerScan: 0))
+        XCTAssertTrue(blocked.events.isEmpty)
+        XCTAssertEqual(blocked.ledger.deferredKeys.count, 2)
+        let ended = sessions[0].key.storageKey
+        let next = diff(previous: blocked.ledger, sessions: sessions, endedKeys: [ended])
+        XCTAssertTrue(next.ledger.deferredKeys.isEmpty)
+        XCTAssertNil(next.ledger.entries[ended])
+        let removed = diff(
+            previous: next.ledger, sessions: [sessions[1]], endedKeys: [ended],
+            now: base.addingTimeInterval(600))
+        XCTAssertFalse(removed.events.contains { $0.observation.key == sessions[0].key })
+    }
+
+    func testDeferredByProviderDoesNotBecomeMissingOrRefreshStatus() {
+        let session = capped(id: "deferred", offset: 0)
+        let initial = diff(sessions: [session])
+        let key = session.key.storageKey
+        var ledger = initial.ledger
+        for offset in [100.0, 900.0] {
+            let output = LocalSourceScanner.diff(
+                previous: ledger,
+                results: [("claude-code", ScanResult(deferredSessions: [session.key], rosterReadable: true))],
+                knownKeys: [key], endedKeys: [], now: base.addingTimeInterval(offset))
+            XCTAssertTrue(output.events.isEmpty)
+            XCTAssertEqual(output.ledger.entries[key], initial.ledger.entries[key])
+            ledger = output.ledger
+        }
+    }
+
+    func testWorkingSessionOutranksRecentFinishedTurnAtCapacity() {
+        let idle = capped(id: "idle", offset: 1, phase: .turnFinished)
+        let active = capped(id: "active", offset: 0)
+        let output = diff(sessions: [idle, active], policy: LocalSourcePolicy(maxSessionsPerScan: 1))
+        XCTAssertEqual(Set(output.events.map(\.observation.key)), [active.key])
+    }
+
+    func testOverflowEventuallyServicesEverySessionWithoutFalseEnds() {
+        for count in [1, 5, 15, 32, 64, 100, 250] {
+            let sessions = (0..<count).map { capped(id: String($0), offset: Double(-$0)) }
+            var ledger = ObservationLedger.empty
+            for tick in 0..<14 {
+                let output = diff(
+                    previous: ledger, sessions: sessions, knownKeys: Set(ledger.entries.keys),
+                    now: base.addingTimeInterval(Double(tick)))
+                XCTAssertLessThanOrEqual(output.diagnostics.observedSessions, 64)
+                XCTAssertFalse(kinds(output).contains(.processMissing))
+                ledger = output.ledger
+            }
+            XCTAssertEqual(ledger.entries.count, count)
+        }
     }
 
     /// The gap this closes: `maxSessionsPerScan` is a display bound, not a
