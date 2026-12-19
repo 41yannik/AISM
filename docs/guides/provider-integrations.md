@@ -159,7 +159,7 @@ answer; each newer assistant record is sent again, which lets the transcript
 take the fact back after a hook confirmed it. The row and hover card show an accepted
 identity beside the client ("Qwen Code · DeepSeek V4 Pro"); the client name
 itself never changes. The
-[September 14 live acceptance](../release/readiness-2026-09-05/provider-acceptance-2026-09-14.md)
+September 14 live acceptance
 observed Qwen, GLM and DeepSeek identities through those two clients. It also
 records failed inference and lifecycle cases; model recognition alone does
 not establish full client acceptance.
