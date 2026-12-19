@@ -96,6 +96,8 @@ public struct PendingKernelEnd: Equatable, Sendable {
 /// the ledger lives for one process lifetime inside `LocalSourceDriver`.
 public struct ObservationLedger: Equatable, Sendable {
     public var entries: [String: LedgerEntry]
+    /// FIFO for the next poll. Contains only keys skipped by the last scan.
+    var deferredKeys: [String] = []
     /// Unbound keys with a kernel-confirmed `processMissing` whose state end is
     /// still owed. Keyed by `SessionKey.storageKey`.
     public var pendingKernelEnds: [String: PendingKernelEnd]
@@ -242,6 +244,7 @@ public enum LocalSourceScanner {
         // removed after the last-listed PID generation died
         // (`removedProcessGoneSessions`). Both are kernel evidence.
         var kernelGoneKeys = Set<String>()
+        var deferredBySource = Set<String>()
 
         // Everything the readable rosters actually listed. This is the set that
         // answers "does this session still exist"; the display cap below must
@@ -252,6 +255,9 @@ public enum LocalSourceScanner {
                 diagnostics.perSource[entry.providerID] = entry.result.diagnostics
                 if entry.result.rosterReadable {
                     readableProviders.insert(entry.providerID)
+                    for key in entry.result.deferredSessions where key.provider == entry.providerID {
+                        deferredBySource.insert(key.storageKey)
+                    }
                     for key in entry.result.excludedSessions where key.provider == entry.providerID {
                         excludedByStorageKey[key.storageKey] = key
                     }
@@ -276,22 +282,12 @@ public enum LocalSourceScanner {
             }
             .filter { excludedByStorageKey[$0.key.storageKey] == nil }
 
-        // Keep the freshest sessions, not the lexicographically first ones: a
-        // storage key carries no recency, so an alphabetical cap silently hides
-        // whichever sessions happen to sort late. Ties fall back to the key so
-        // the selection stays deterministic.
-        let observed =
-            allObserved
-            .sorted { lhs, rhs in
-                let left = recency(of: lhs)
-                let right = recency(of: rhs)
-                if left != right { return left > right }
-                return lhs.key.storageKey < rhs.key.storageKey
-            }
-            .prefix(policy.maxSessionsPerScan)
-
+        let eligible = allObserved.filter { !endedKeys.contains($0.key.storageKey) }
+        let observed = select(
+            eligible, limit: max(0, policy.maxSessionsPerScan),
+            previous: previous, ledger: &ledger)
         diagnostics.observedSessions = observed.count
-        diagnostics.cappedSessions = allObserved.count - observed.count
+        diagnostics.cappedSessions = eligible.count - observed.count
 
         // A provider-declared internal child is not a temporarily missing root.
         // Retire an older persisted/ledger row immediately through the same
@@ -355,12 +351,6 @@ public enum LocalSourceScanner {
                 processTree: processTree)
 
             let isNew = existing == nil && !knownKeys.contains(storageKey)
-            if endedKeys.contains(storageKey) {
-                // An ended record is never resurrected by file evidence.
-                ledger.entries[storageKey] = entry
-                continue
-            }
-
             // A process locator can become available after the session record
             // already exists (notably after upgrading from recency-only Codex
             // tracking). Emit one stable metadata event so the exact PID/tree
@@ -428,6 +418,23 @@ public enum LocalSourceScanner {
                         event(
                             .localHeartbeat, session, at: advanced, receivedAt: now,
                             workspaceRoot: workspaceRoot))
+                    entry.lastHeartbeatAt = now
+                }
+                if session.key.provider == "codex", let processIdentity,
+                    processIdentity.pid > 0, processIdentity.startTimeMicros > 0,
+                    let advanced = session.transcriptAdvancedAt,
+                    now.timeIntervalSince(advanced) >= policy.heartbeatInterval,
+                    phaseChanged || isNew
+                        || now.timeIntervalSince(existing?.lastHeartbeatAt ?? .distantPast)
+                            >= policy.heartbeatInterval
+                {
+                    // The holder is verified against the exact rollout each
+                    // scan. An old transcript cannot confirm current activity.
+                    // Emit presence separately, on the same bounded cadence.
+                    var presence = event(.metadataOnly, session, at: now, receivedAt: now, workspaceRoot: workspaceRoot)
+                    presence.sensorID = .verifiedOpenRollout
+                    presence.eventID = deterministicID(storageKey, "open-rollout", now)
+                    events.append(presence)
                     entry.lastHeartbeatAt = now
                 }
             case .turnFinished:
@@ -610,15 +617,16 @@ public enum LocalSourceScanner {
         // A session dropped by `maxSessionsPerScan` is neither processed above
         // nor missing below, so without this it would silently lose its ledger
         // entry every scan: heartbeats, permission announcements and background
-        // activity would all replay once it re-enters the cap. Carry it forward
-        // untouched; it never disappeared, so `disappearedSince` stays as it is.
+        // activity would all replay once it re-enters the cap. A roster hit
+        // interrupts a prior absence even when the status read was deferred.
         let processedKeys = Set(observed.map(\.key.storageKey))
-        let observedKeys = Set(allObserved.map(\.key.storageKey))
-        for (storageKey, entry) in previous.entries
+        let observedKeys = Set(allObserved.map(\.key.storageKey)).union(deferredBySource)
+        for (storageKey, var entry) in previous.entries
         where !processedKeys.contains(storageKey)
             && observedKeys.contains(storageKey)
             && !endedKeys.contains(storageKey)
         {
+            entry.disappearedSince = nil
             ledger.entries[storageKey] = entry
         }
 
@@ -630,7 +638,7 @@ public enum LocalSourceScanner {
         // what is shown, it is not evidence of absence. Feeding the capped set
         // here would push a live session through processMissing and end it by
         // reconciliation.
-        let stillObserved = Set(allObserved.map(\.key.storageKey))
+        let stillObserved = observedKeys
         for (storageKey, var entry) in previous.entries
         where !stillObserved.contains(storageKey)
             && excludedByStorageKey[storageKey] == nil
@@ -765,6 +773,53 @@ public enum LocalSourceScanner {
     }
 
     // MARK: Helpers
+
+    /// Reserve part of an overloaded poll for the oldest deferred keys.
+    /// Fresh work can jump the queue without starving quieter sessions.
+    private static func select(
+        _ sessions: [ObservedSession], limit: Int,
+        previous: ObservationLedger, ledger: inout ObservationLedger
+    ) -> [ObservedSession] {
+        func needsAttention(_ session: ObservedSession) -> Bool {
+            let phase =
+                session.basis == .unchanged
+                ? previous.entries[session.key.storageKey]?.lastPhase ?? session.phase : session.phase
+            return phase.isActive || phase == .awaitingUserPermission || phase == .userTurnStarted
+        }
+
+        let overloaded = sessions.count > limit
+        let ranked = sessions.sorted { lhs, rhs in
+            if overloaded && needsAttention(lhs) != needsAttention(rhs) {
+                return needsAttention(lhs)
+            }
+            let left = recency(of: lhs)
+            let right = recency(of: rhs)
+            return left == right ? lhs.key.storageKey < rhs.key.storageKey : left > right
+        }
+        guard overloaded else { return ranked }
+
+        let present = Set(ranked.map(\.key.storageKey))
+        let waiting = previous.deferredKeys.filter { present.contains($0) }
+        let reserved = Set(waiting.prefix(min(limit, max(1, limit / 4))))
+        var remaining = limit - reserved.count
+        var selected: [ObservedSession] = []
+        var deferred: [String] = []
+        for session in ranked {
+            let key = session.key.storageKey
+            if reserved.contains(key) {
+                selected.append(session)
+            } else if remaining > 0 {
+                selected.append(session)
+                remaining -= 1
+            } else {
+                deferred.append(key)
+            }
+        }
+        let skipped = Set(deferred)
+        let queued = Set(waiting)
+        ledger.deferredKeys = waiting.filter { skipped.contains($0) } + deferred.filter { !queued.contains($0) }
+        return selected
+    }
 
     /// Most recent moment this session showed any sign of life. Used only to
     /// rank sessions against the display cap, never to decide liveness.

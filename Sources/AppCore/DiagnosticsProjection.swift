@@ -52,6 +52,41 @@ public enum DiagnosticsProjection {
         ]
     }
 
+    static func visibilitySection(_ counts: [String: [String: Int]]) -> DiagnosticsSection {
+        let rows = counts.keys.sorted().flatMap { provider -> [DiagnosticsRow] in
+            let name = AIProviderCatalog.descriptor(for: provider)?.displayName ?? "Weitere"
+            let reasons = counts[provider] ?? [:]
+            return reasons.keys.sorted {
+                (visibilityLabel($0).order, $0) < (visibilityLabel($1).order, $1)
+            }.compactMap { reason in
+                guard let count = reasons[reason] else { return nil }
+                return DiagnosticsRow(label: "\(name) · \(visibilityLabel(reason).title)", value: String(count))
+            }
+        }
+        return DiagnosticsSection(
+            id: "visibility", title: "Sitzungen im Panel", rows: rows,
+            emptyNotice: rows.isEmpty ? "Keine Sitzungen erfasst." : nil)
+    }
+
+    private static func visibilityLabel(_ reason: String) -> (order: Int, title: String) {
+        switch reason {
+        case "visible": return (0, "Sichtbar")
+        case "unusedPrompt": return (1, "Ohne Eingabe")
+        default: break
+        }
+        guard let hidden = SessionSort.HiddenReason(rawValue: reason) else {
+            return (8, "Weiterer Grund")
+        }
+        switch hidden {
+        case .confirmedProcessLoss: return (2, "Prozess beendet")
+        case .processMissing: return (3, "Prozess fehlt")
+        case .finishedTimeout: return (4, "Antwort abgeschlossen")
+        case .unverifiable: return (5, "Nicht prüfbar")
+        case .expired: return (6, "Signal veraltet")
+        case .closed: return (7, "Geschlossen")
+        }
+    }
+
     private static func fusionRows(
         fusion: FusionDiagnostics,
         navigationOutcomes: NavigationOutcomeSummary,

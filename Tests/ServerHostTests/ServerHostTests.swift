@@ -524,12 +524,39 @@ final class HostPumpsTests: XCTestCase {
         }
     }
 
+    private final class FirstQwenScanGate: RosterSessionProcessLocating, @unchecked Sendable {
+        private let lock = NSLock()
+        private let release = DispatchSemaphore(value: 0)
+        private var calls = 0
+
+        var scanCount: Int { lock.withLock { calls } }
+
+        func locate(candidates: [RosterProcessCandidate], now: Date) -> [String: ProcessIdentity] {
+            let isFirst = lock.withLock {
+                calls += 1
+                return calls == 1
+            }
+            if isFirst { _ = release.wait(timeout: .now() + 3) }
+            return [:]
+        }
+
+        func unblock() { release.signal() }
+    }
+
+    func testAnOverlappingScanDoesNotCancelTheSlowQwenTick() async throws {
+        try await assertNewQwenTranscriptIsFound(firstScanGate: FirstQwenScanGate())
+    }
+
     /// Regression (sandbox, 2026-10-08): with no other local session observed,
     /// the pump cancelled its timer once quiet, and a Qwen transcript written
     /// deep below the watched roots never raised a vnode event, so a new Qwen
     /// session was never ingested. The slow tick must keep running while a
     /// roster is readable.
     func testANewQwenTranscriptIsFoundBySlowTickWhenNothingElseIsObserved() async throws {
+        try await assertNewQwenTranscriptIsFound()
+    }
+
+    private func assertNewQwenTranscriptIsFound(firstScanGate: FirstQwenScanGate? = nil) async throws {
         let home = directory.appendingPathComponent("home")
         // The project and its chats directory already exist; only the
         // transcript appears later, which is a write the roots never see.
@@ -540,10 +567,23 @@ final class HostPumpsTests: XCTestCase {
             localSourceMinimumInterval: 0.05,
             localSourceSlowInterval: 0.1,
             localSourceIdleThreshold: 0.05)
+        let locator: any RosterSessionProcessLocating =
+            firstScanGate.map { $0 as any RosterSessionProcessLocating } ?? NoRosterProcesses()
         let host = try ServerHost.start(
             socketPath: socketPath, stateURL: stateURL, pumps: quick, providerHome: home,
-            sources: [QwenCodeLocalSource(home: home, processLocator: NoRosterProcesses())])
+            sources: [QwenCodeLocalSource(home: home, processLocator: locator)])
         running = host
+
+        if let firstScanGate {
+            defer { firstScanGate.unblock() }
+            for _ in 0..<50 where firstScanGate.scanCount == 0 {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTAssertEqual(firstScanGate.scanCount, 1, "the first scan must be in flight")
+            // Let other timer ticks reach the idle threshold while the first
+            // scan has not published the readable roster yet.
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
 
         // Let the pump scan an empty roster and go quiet past the idle threshold.
         var scannedEmpty = false
@@ -575,6 +615,9 @@ final class HostPumpsTests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         XCTAssertTrue(found, "a Qwen transcript appearing after start was never ingested")
+        if let firstScanGate {
+            XCTAssertGreaterThan(firstScanGate.scanCount, 1, "the slow timer never scanned again")
+        }
     }
 
     private func persistLiveSession(_ key: SessionKey, pid: Int32, startMicros: Int64) throws {

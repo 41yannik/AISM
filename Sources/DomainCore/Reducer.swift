@@ -35,7 +35,86 @@ public enum Reducer {
         }
 
         let storageKey = event.observation.key.storageKey
+        if event.kind == .endedByReconciliation, event.source == .system,
+            event.sensorID == .processLifecycle || event.sensorID == .unboundLifecycle
+        {
+            guard let record = next.sessions[storageKey],
+                policy.expiredLifecycleSensor(
+                    for: record.evidence.liveness.assessment,
+                    hasProcess: record.identity.process != nil, at: event.observedAt) == event.sensorID
+            else { return state }
+        }
+        if event.kind == .endedByReconciliation,
+            let liveness = next.sessions[storageKey]?.evidence.liveness
+        {
+            // Reject the whole claim before it can touch closedAt or the ledger.
+            if event.observedAt < liveness.observedAt { return state }
+            if event.source == .system, event.observedAt == liveness.observedAt,
+                case .live = liveness.assessment
+            {
+                return state
+            }
+        }
+        if event.kind == .processMissing, event.sensorID == .confirmedProcessExit {
+            // The driver took its snapshot before the kernel call. A hook may
+            // have rebound the key or supplied newer evidence in the meantime.
+            guard event.source == .system,
+                let record = next.sessions[storageKey],
+                record.hasExactAntigravityProcessBinding,
+                let process = record.identity.process,
+                process.pid == event.observation.parentPID,
+                process.startTimeMicros == event.observation.processStartTimeMicros,
+                record.evidence.liveness.observedAt <= event.observedAt,
+                let binding = record.identity.processEvidence,
+                binding.observedAt <= event.observedAt
+            else { return state }
+            if record.evidence.livenessLedger.values.contains(where: { evidence in
+                guard case .live = evidence.assessment else { return false }
+                switch evidence.sensor.kind {
+                case .nativeHook, .runtimeAPI, .openTelemetry:
+                    return event.observedAt.timeIntervalSince(evidence.observedAt) <= policy.authoritativeFreshness
+                default: return false
+                }
+            }) {
+                // A fresh provider report contradicts the failed binding.
+                // Retain the ordinary doubt signal until a later probe settles it.
+                event.kind = .processUnconfirmed
+            }
+        }
+        if event.sensorID == .verifiedOpenRollout {
+            // The local scanner has verified this precise process/file pair.
+            // A delayed scan must not qualify a new generation or revive lost
+            // or ended sessions. Only presentation presence is refreshed.
+            guard event.kind == .metadataOnly, event.source == .localStore,
+                var record = next.sessions[storageKey],
+                record.identity.key.provider == "codex",
+                case .live = record.evidence.liveness.assessment,
+                record.evidence.providerStatus?.activity == .working,
+                let process = record.identity.process,
+                process.pid == event.observation.parentPID,
+                process.startTimeMicros == event.observation.processStartTimeMicros,
+                let binding = record.identity.processEvidence,
+                binding.observedAt <= event.observedAt,
+                record.evidence.livenessLedger[event.sensorID.storageKey].map({
+                    $0.observedAt <= event.observedAt
+                }) ?? true
+            else { return state }
+            // Store only the independently clocked presence witness. Neither
+            // process metadata nor status/liveness clocks are refreshed: a
+            // delayed provider SessionEnd must still be able to close the row.
+            record.evidence.livenessLedger[event.sensorID.storageKey] = SensorLivenessEvidence(
+                sensor: event.sensorID, assessment: .live, observedAt: event.observedAt,
+                ingestSequence: next.appliedSequence)
+            next.sessions[storageKey] = record
+            return next
+        }
         var record = next.sessions[storageKey] ?? makeRecord(from: event)
+        if event.kind == .sessionStart, case .ended = record.evidence.liveness.assessment {
+            // A weak start must not advance the hook clock past a valid restart.
+            guard event.source.defaultEvidenceConfidence == .exact,
+                event.evidenceConfidence != .heuristic
+            else { return state }
+        }
         applyMetadata(
             &record, from: event, sequence: next.appliedSequence, policy: policy)
         applyKind(&record, event: event, sequence: next.appliedSequence, policy: policy)
@@ -160,6 +239,7 @@ public enum Reducer {
             event.evidenceConfidence ?? event.source.defaultEvidenceConfidence)
         if case .ended = record.evidence.liveness.assessment {
             guard event.kind == .sessionStart, confidence == .exact,
+                event.observedAt >= record.evidence.metadata.lastObservedAt,
                 event.observedAt >= record.evidence.liveness.observedAt
             else { return false }
         }
@@ -501,7 +581,8 @@ public enum Reducer {
 
         func writeLiveness(
             _ assessment: LivenessAssessment,
-            allowsExplicitReopen: Bool = false
+            allowsExplicitReopen: Bool = false,
+            supersedesWeakerLiveness: Bool = false
         ) {
             // A readable local artifact can refresh its status, but cannot
             // refute established loss of its bound PID/start-time identity.
@@ -525,7 +606,16 @@ public enum Reducer {
                 return
             }
             record.evidence.livenessLedger[sensor.storageKey] = candidate
-            if event.observedAt < record.evidence.liveness.observedAt { return }
+            if supersedesWeakerLiveness {
+                // The caller has ruled out newer authoritative liveness. A
+                // later file reaffirmation or process probe cannot contradict
+                // an explicit provider session end, in either projector.
+                record.evidence.livenessLedger = record.evidence.livenessLedger.filter {
+                    $0.value.observedAt <= event.observedAt
+                }
+            } else if event.observedAt < record.evidence.liveness.observedAt {
+                return
+            }
             if case .ended = record.evidence.liveness.assessment,
                 !allowsExplicitReopen
             {
@@ -541,7 +631,7 @@ public enum Reducer {
                 .wake, .markStale, .endedByReconciliation, .sessionEnd:
                 // Only evidence at least as new as the failed probe clears
                 // it; a delayed older confirmation must not (core rule 4).
-                if let since = unconfirmed, event.observedAt < since { break }
+                if !supersedesWeakerLiveness, let since = unconfirmed, event.observedAt < since { break }
                 unconfirmed = nil
             default:
                 break
@@ -611,7 +701,16 @@ public enum Reducer {
             history("sessionStart")
             guard !isLateHook else { return }
             let wasEnded: Bool
-            if case .ended = record.evidence.liveness.assessment { wasEnded = true } else { wasEnded = false }
+            if case .ended = record.evidence.liveness.assessment {
+                // A late start can enrich metadata, but cannot clear the close
+                // stamp or replace status if reconciliation ended the session.
+                guard event.observedAt >= record.evidence.liveness.observedAt,
+                    event.observedAt >= record.evidence.metadata.lastObservedAt
+                else { return }
+                wasEnded = true
+            } else {
+                wasEnded = false
+            }
             record.evidence.metadata.closedAt = nil
             writeLiveness(.live, allowsExplicitReopen: true)
             if wasEnded || record.evidence.providerStatus == nil {
@@ -771,8 +870,37 @@ public enum Reducer {
         case .sessionEnd:
             history("sessionEnd")
             guard !isLateHook else { return }
-            writeLiveness(.ended(reason: .sessionEnd, at: event.observedAt))
-            record.evidence.metadata.closedAt = event.observedAt
+            // The provider may end its session while its host process is
+            // alive. Exact end evidence supersedes weaker liveness reports.
+            let exactEnd =
+                event.source.defaultEvidenceConfidence == .exact
+                && event.evidenceConfidence != .heuristic
+            if case .ended(_, let at) = record.evidence.liveness.assessment,
+                max(at, record.evidence.liveness.observedAt) > event.observedAt
+            {
+                return
+            }
+            if let closedAt = record.evidence.metadata.closedAt, closedAt > event.observedAt {
+                return
+            }
+            if exactEnd {
+                guard
+                    !(record.evidence.liveness.observedAt > event.observedAt
+                        && record.evidence.liveness.source.defaultEvidenceConfidence == .exact),
+                    !record.evidence.livenessLedger.values.contains(where: { evidence in
+                        switch evidence.sensor.kind {
+                        case .nativeHook, .runtimeAPI, .openTelemetry:
+                            return evidence.observedAt > event.observedAt
+                        default: return false
+                        }
+                    })
+                else { return }
+            }
+            let ended = LivenessAssessment.ended(reason: .sessionEnd, at: event.observedAt)
+            writeLiveness(ended, supersedesWeakerLiveness: exactEnd)
+            if record.evidence.liveness.assessment == ended {
+                record.evidence.metadata.closedAt = event.observedAt
+            }
 
         case .metadataOnly:
             history("metadataOnly")

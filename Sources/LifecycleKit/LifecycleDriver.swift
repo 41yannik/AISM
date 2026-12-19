@@ -43,18 +43,39 @@ public final class LifecycleDriver: @unchecked Sendable {
         if gapWake { await systemEvent(.didWake, now: now) }
 
         let sessions = await snapshot()
-        await emit(queue.sync { coordinator.handle(.reconciliationTick, sessions: sessions, now: now) })
+        // An expired suspicion is provisional until this tick checks the
+        // process. A confirmed recovery must win even at the exact deadline.
+        let pending = queue.sync { coordinator.handle(.reconciliationTick, sessions: sessions, now: now) }
+        var recovered = Set<SessionKey>()
         for session in sessions {
             guard let identity = session.processIdentity else { continue }
             if case .ended = session.assessment { continue }
-            let alive = probe.isAlive(identity)
+            let result = probe.result(for: identity)
+            if !pending.isEmpty, result == .alive { recovered.insert(session.key) }
+            let input: LifecycleInput
+            if result == .gone, session.hasExactAntigravityProcessBinding {
+                input = .confirmedProcessExit(key: session.key)
+            } else {
+                input = .processCheckResult(key: session.key, alive: result == .alive)
+            }
             let events = queue.sync {
-                coordinator.handle(
-                    .processCheckResult(key: session.key, alive: alive),
-                    sessions: sessions, now: now)
+                coordinator.handle(input, sessions: sessions, now: now)
             }
             await emit(events)
         }
+        guard !pending.isEmpty else { return }
+        // The probe or a concurrent provider event may have replaced the
+        // process generation or the stale interval while we awaited apply.
+        let latest = Dictionary(uniqueKeysWithValues: await snapshot().map { ($0.key, $0) })
+        let original = Dictionary(uniqueKeysWithValues: sessions.map { ($0.key, $0) })
+        await emit(
+            pending.filter {
+                let key = $0.observation.key
+                guard !recovered.contains(key), let before = original[key], let after = latest[key]
+                else { return false }
+                // A stronger confirmation of the same loss keeps its original deadline.
+                return before.processIdentity == after.processIdentity && before.assessment == after.assessment
+            })
     }
 
     private func emit(_ events: [SessionEvent]) async {
@@ -70,7 +91,9 @@ public enum SessionSnapshotBuilder {
             SessionSnapshot(
                 key: record.identity.key,
                 assessment: record.evidence.liveness.assessment,
-                processIdentity: record.identity.process)
+                processIdentity: record.identity.process,
+                hasExactAntigravityProcessBinding: record.hasExactAntigravityProcessBinding,
+                hasConfirmedProcessLoss: record.hasConfirmedProcessLoss)
         }
     }
 }

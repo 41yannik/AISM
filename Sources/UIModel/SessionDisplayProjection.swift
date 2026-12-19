@@ -39,9 +39,9 @@ public final class SessionDisplayProjectionPipeline {
         let sessions = records.map { record in
             switch mode {
             case .legacy, .shadow:
-                return SessionProjector.projectLegacy(record, now: now)
+                return SessionProjector.projectLegacy(record, now: now, policy: policy)
             case .fusion:
-                return SessionProjector.project(record, now: now)
+                return SessionProjector.project(record, now: now, policy: policy)
             }
         }
         var counts: [String: Int] = [:]
@@ -97,6 +97,15 @@ public final class SessionDisplayProjectionPipeline {
         case .fusion:
             return aggregationCache.records(for: state)
         }
+    }
+
+    /// Diagnostics must count the same child rows as the selected panel mode.
+    public func visibilityCounts(
+        for state: MonitorState, mode: FusionRolloutMode, now: Date,
+        policy: ProjectionPolicy = ProjectionPolicy()
+    ) -> [String: [String: Int]] {
+        SignalVisibility.counts(
+            records: displayedRecords(for: state, mode: mode), mode: mode, now: now, policy: policy)
     }
 
     public func records(for state: MonitorState) -> [SessionRecordV3] {

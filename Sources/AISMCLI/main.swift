@@ -379,6 +379,7 @@ func providerTrackingRows(
                 "verification": scan?.verification.rawValue ?? "unavailable",
                 "rosterReadable": scan?.result.rosterReadable ?? false,
                 "sessionCount": scan?.result.sessions.count ?? 0,
+                "deferredBySource": scan?.result.deferredSessions.count ?? 0,
                 "subagentsExcluded": scan?.result.diagnostics.subagentsExcluded ?? 0,
                 "headersUnclassified": scan?.result.diagnostics.headersUnclassified ?? 0,
                 "backgroundShellHolders": scan?.result.diagnostics.backgroundShellHolders ?? 0,
@@ -492,7 +493,23 @@ func trackingStatusObject(reference: Date = Date()) -> [String: Any] {
     let providers = providerTrackingRows(
         integrations: integrations,
         sourceScans: sourceScans)
+    let ended = Set(
+        state.sessions.compactMap { key, record -> String? in
+            if case .ended = record.evidence.liveness.assessment { return key }
+            return nil
+        })
+    let preview = LocalSourceScanner.diff(
+        previous: .empty, results: sourceScans.map { ($0.providerID, $0.result) },
+        knownKeys: Set(state.sessions.keys), endedKeys: ended, now: reference)
+    let pipeline = SessionDisplayProjectionPipeline()
     return [
+        "shadowVisibility": pipeline.visibilityCounts(for: state, mode: .shadow, now: reference),
+        "fusionVisibility": pipeline.visibilityCounts(for: state, mode: .fusion, now: reference),
+        "scanPreviewBasis": "emptyLedger",
+        "scanPreview": [
+            "selected": preview.diagnostics.observedSessions,
+            "deferred": preview.diagnostics.cappedSessions,
+        ],
         "schemaVersion": MonitorState.currentSchemaVersion,
         "receiver": [
             "listening": ServerHost.isSocketAlive(path: socketPath),
@@ -579,11 +596,10 @@ case "emit":
         guard !model.isEmpty else { fail("--model must not be empty") }
         object[provider == "antigravity" ? "modelName" : "model"] = model
     }
-    guard RelaySelfTestProbe.isListening(socketPath: socketPath) else { exit(0) }
     guard let data = try? JSONSerialization.data(withJSONObject: object) else {
         fail("cannot encode emit event")
     }
-    exit(Relay.run(input: data, socketPath: socketPath, provider: provider))
+    exit(Relay.runExplicit(input: data, socketPath: socketPath, provider: provider))
 
 case "self-test":
     let nonce = UUID().uuidString

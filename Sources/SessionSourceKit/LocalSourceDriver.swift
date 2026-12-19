@@ -57,23 +57,30 @@ public final class LocalSourceDriver: @unchecked Sendable {
     }
 
     /// One scan-and-apply cycle. Re-entrant calls are dropped rather than
-    /// queued: a scan that is still running already covers the change that
-    /// triggered the second call.
-    public func poll() async {
+    /// queued. Returns false when another scan is in flight, so the caller
+    /// cannot mistake stale diagnostics for the result of a completed scan.
+    @discardableResult
+    public func poll() async -> Bool {
         let shouldRun: Bool = lock.withLock {
             guard !polling else { return false }
             polling = true
             return true
         }
-        guard shouldRun else { return }
+        guard shouldRun else { return false }
         defer { lock.withLock { polling = false } }
 
         let stamp = now()
         let current = await snapshot()
         let previous = lock.withLock { ledger }
         let knownFacts = previous.entries.compactMapValues(\.lastFacts)
-        let results = sources.map {
-            (providerID: $0.providerID, result: $0.scan(now: stamp, previous: knownFacts))
+        var preparedUsage: [Int: (UsageLedger) -> UsageScanResult] = [:]
+        let results = sources.enumerated().map { index, source in
+            if let sharedSource = source as? any PollUsageReportingSource {
+                let scan = sharedSource.scanForPoll(now: stamp, previous: knownFacts)
+                preparedUsage[index] = scan.usage
+                return (providerID: source.providerID, result: scan.status)
+            }
+            return (providerID: source.providerID, result: source.scan(now: stamp, previous: knownFacts))
         }
 
         let output = LocalSourceScanner.diff(
@@ -92,9 +99,11 @@ public final class LocalSourceDriver: @unchecked Sendable {
         // Usage is derived display data, never session truth: it is scanned
         // on the same clock but published on its own channel and never
         // touches the store (ADR-020).
-        let usage = scanUsage(stamp: stamp, previous: lock.withLock { usageLedger })
+        let usage = scanUsage(
+            stamp: stamp, previous: lock.withLock { usageLedger }, prepared: preparedUsage)
         lock.withLock { usageLedger = usage.ledger }
         publishUsage(usage.samples)
+        return true
     }
 
     /// One usage round over every conforming source. Each source returns the
@@ -103,13 +112,14 @@ public final class LocalSourceDriver: @unchecked Sendable {
     /// extra bookkeeping. The result is bounded deterministically.
     private func scanUsage(
         stamp: Date,
-        previous: UsageLedger
+        previous: UsageLedger,
+        prepared: [Int: (UsageLedger) -> UsageScanResult]
     ) -> (samples: [String: SessionUsageSample], ledger: UsageLedger) {
         var samples: [String: SessionUsageSample] = [:]
         var entries = previous.entries
-        for source in sources {
+        for (index, source) in sources.enumerated() {
             guard let usageSource = source as? any UsageReportingSource else { continue }
-            let output = usageSource.scanUsage(now: stamp, previous: previous)
+            let output = prepared[index]?(previous) ?? usageSource.scanUsage(now: stamp, previous: previous)
             if !output.sourceReadable { continue }
             samples.merge(output.samples) { _, new in new }
             let prefix = usageSource.providerID + "#"

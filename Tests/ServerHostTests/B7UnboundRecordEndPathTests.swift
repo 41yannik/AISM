@@ -257,10 +257,8 @@ final class B7UnboundRecordEndPathTests: XCTestCase {
     /// F1: a hook without identity revives the record between the missing mark
     /// (t=120) and the owed end (t=420). The end is stamped with the missing
     /// instant, so the reducer's ordering guard drops it: the record stays
-    /// live and presented as the hook left it. F2: the dropped end still
-    /// writes `metadata.closedAt` and an `.ended` localStore liveness-ledger
-    /// entry (pre-existing reducer behaviour, no UI consumer); pinned here so
-    /// the side effect stays visible.
+    /// live and presented as the hook left it. F2: the rejected end must
+    /// leave both `metadata.closedAt` and the liveness ledger unchanged.
     func testF1HookRevivalBetweenMissingAndEndDropsTheBackdatedEnd() async throws {
         let key = SessionKey(provider: "grok", providerSessionID: "b7-hook-revival")
         let hookAt = base.addingTimeInterval(300)
@@ -302,28 +300,25 @@ final class B7UnboundRecordEndPathTests: XCTestCase {
         neverEnded(replay)
         XCTAssertTrue(try XCTUnwrap(replay.ledgers[420]).pendingKernelEnds.isEmpty, "emitted once, dropped (C3)")
 
-        // F2: pre-existing reducer side effect of a dropped end.
+        // F2: reject the whole stale reconciliation claim before mutation.
+        XCTAssertNil(try record(replay, 420).evidence.metadata.closedAt)
         XCTAssertEqual(
-            try record(replay, 420).evidence.metadata.closedAt, missingAt,
-            "Reducer.swift:642 writes closedAt even when writeLiveness dropped the end")
-        let ledgerEntry = try record(replay, 420)
-            .evidence.livenessLedger[EventSource.localStore.defaultSensorID.storageKey]
-        XCTAssertEqual(
-            ledgerEntry?.assessment, .ended(reason: .reconciliation, at: missingAt),
-            "the per-sensor ledger records the dropped claim; the effective assessment does not")
+            try record(replay, 420).evidence.livenessLedger,
+            try record(replay, 390).evidence.livenessLedger,
+            "a rejected end must not add an ended sensor claim")
         XCTAssertEqual(
             SessionProjector.projectLegacy(
                 try record(replay, 420),
                 now: base.addingTimeInterval(420)
             ).lifecycle, .live,
-            "closedAt alone never projects as closed")
+            "the rejected claim leaves the recorded session live")
     }
 
     /// T1c: an entry Grok REMOVED from its roster carries no kernel evidence;
     /// roster-removal semantics are unmeasured (R5), so the 4 h clock stays.
     func testT1cRosterRemovedUnboundGrokRecordKeepsTheFourHourClock() async throws {
         let key = SessionKey(provider: "grok", providerSessionID: "b7-roster-removed")
-        let replay = await replay(key: key, duration: 14_550) { seconds in
+        let replay = await replay(key: key, duration: 14_520) { seconds in
             [("grok", seconds < 60 ? finished(key) : removed)]
         }
         let missingAt = base.addingTimeInterval(120)
@@ -332,13 +327,12 @@ final class B7UnboundRecordEndPathTests: XCTestCase {
             .staleSuspected(reason: .processMissing, since: missingAt))
         XCTAssertFalse(try presented(replay, 210))
         XCTAssertEqual(
-            try record(replay, 14_400).evidence.liveness.assessment,
+            try record(replay, 14_490).evidence.liveness.assessment,
             .staleSuspected(reason: .processMissing, since: missingAt),
             "no identity, no kernel evidence: the 5 min reconciliation end does not apply")
-        if case .ended(reason: .reconciliation, _) = try record(replay, 14_550).evidence.liveness.assessment {
-        } else {
-            XCTFail("unbound stale record ends after the 4 h unverifiable clock")
-        }
+        XCTAssertEqual(
+            try record(replay, 14_520).evidence.liveness.assessment,
+            .ended(reason: .reconciliation, at: base.addingTimeInterval(14_520)))
         XCTAssertFalse(
             kinds(replay).contains(.endedByReconciliation),
             "the scanner emits no end without kernel evidence")
@@ -349,16 +343,18 @@ final class B7UnboundRecordEndPathTests: XCTestCase {
     /// same replay for Codex is byte-for-byte today's behaviour.
     func testT1cRecencyProviderUnboundRecordKeepsTheFourHourClock() async throws {
         let key = SessionKey(provider: "codex", providerSessionID: "b7-codex-unbound")
-        let replay = await replay(key: key, duration: 14_550) { seconds in
+        let replay = await replay(key: key, duration: 14_520) { seconds in
             [("codex", seconds < 60 ? finished(key) : removed)]
         }
         XCTAssertEqual(
             try record(replay, 420).evidence.liveness.assessment,
             .staleSuspected(reason: .processMissing, since: base.addingTimeInterval(120)))
-        if case .ended(reason: .reconciliation, _) = try record(replay, 14_550).evidence.liveness.assessment {
-        } else {
-            XCTFail("unbound stale record ends after the 4 h unverifiable clock")
-        }
+        XCTAssertEqual(
+            try record(replay, 14_520).evidence.liveness.assessment,
+            .ended(reason: .reconciliation, at: base.addingTimeInterval(14_520)))
+        XCTAssertEqual(
+            try record(replay, 14_490).evidence.liveness.assessment,
+            .staleSuspected(reason: .processMissing, since: base.addingTimeInterval(120)))
         XCTAssertFalse(kinds(replay).contains(.endedByReconciliation))
     }
 
@@ -409,7 +405,7 @@ final class B7UnboundRecordEndPathTests: XCTestCase {
     /// 4 h end clocks then run from that stamp.
     func testT2UnreadableGrokRosterMarksUnboundRecordStaleThenHidesAndEnds() async throws {
         let key = SessionKey(provider: "grok", providerSessionID: "b7-unreadable")
-        let replay = await replay(key: key, duration: 14_490) { seconds in
+        let replay = await replay(key: key, duration: 14_460) { seconds in
             [("grok", seconds < 60 ? finished(key) : unreadable)]
         }
         let unreadableSince = base.addingTimeInterval(60)
@@ -424,15 +420,15 @@ final class B7UnboundRecordEndPathTests: XCTestCase {
         XCTAssertTrue(try presented(replay, 1_830))
         XCTAssertFalse(try presented(replay, 1_860), "30 min from the unreadable stamp")
         XCTAssertEqual(
-            try record(replay, 14_460).evidence.liveness.assessment,
+            try record(replay, 14_430).evidence.liveness.assessment,
             .staleSuspected(reason: .recovery, since: unreadableSince))
         XCTAssertEqual(
-            try record(replay, 14_490).evidence.liveness.assessment,
-            .ended(reason: .reconciliation, at: base.addingTimeInterval(14_490)))
+            try record(replay, 14_460).evidence.liveness.assessment,
+            .ended(reason: .reconciliation, at: base.addingTimeInterval(14_460)))
         XCTAssertEqual(
             SessionProjector.projectLegacy(
-                try record(replay, 14_490),
-                now: base.addingTimeInterval(14_490)
+                try record(replay, 14_460),
+                now: base.addingTimeInterval(14_460)
             ).lifecycle, .closed)
 
         let marks = replay.scannerEvents.filter {

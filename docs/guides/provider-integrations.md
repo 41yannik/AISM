@@ -196,7 +196,7 @@ unter Einstellungen → Anbieter folgen [ADR-021](../architecture/adr-021-provid
 | Konto | Anmeldung | Quelle |
 |---|---|---|
 | Claude | `claude auth login`, Status über `claude auth status` | Claude Code selbst über die Steueranfrage `get_usage` (ADR-021, Ergänzung 2026-10-08); scheitert das, der Status-Line-Snapshot, nur wenn er nach der ersten `claude auth status`-Antwort dieses App-Laufs mit „angemeldet“ geschrieben wurde (ein neuer Plan, eine neue Methode oder eine Rückkehr aus „abgemeldet“ verschiebt diesen Zeitpunkt; ADR-021, Ergänzung 2026-10-20 §3). Meldet `get_usage` ausdrücklich `rate_limits_available: false` (JSON-Boolean), steht „Claude Code meldet für diese Anmeldung kein Abo-Limit.“ |
-| Codex | `codex login`, Status über `codex login status`; der ChatGPT-Plan (Free, Plus, Pro, Team, Business, Enterprise, Edu) aus der jüngeren Quelle von `codex app-server` (`planType`) und dem letzten `rate_limits.plan_type` der Session-Logs, nur wenn jünger als `~/.codex/auth.json` (nur Änderungszeit) | Codex selbst über `codex app-server` (`account/rateLimits/read`, eigene Codex-Anmeldung, 5 s Antwortfrist, danach endet die ganze Prozessgruppe in höchstens etwa 3 s, höchstens ein Versuch pro Minute außer beim Aktualisieren, nur beim Öffnen der Übersicht oder Einstellungen und beim Aktualisieren; ADR-021, Ergänzung 2026-10-07); scheitert das, `rate_limits` der laufenden Session, sonst der letzte `rate_limits`-Eintrag aus Codex' eigenen Session-Logs (`CodexQuotaFile`: die 30 zuletzt geänderten Rollouts der neuesten 14 Tagesordner, je die letzten 256 KB, nur Zahlen); beide Rückfallquellen zählen nur, wenn jünger als die letzte Änderung von `~/.codex/auth.json` (nur Änderungszeit, ohne lesbare Änderungszeit kein Fenster; ADR-021, Ergänzung 2026-10-20 §3) |
+| Codex | `codex login`, Status über `codex login status`; der ChatGPT-Plan (Free, Plus, Pro, Team, Business, Enterprise, Edu) aus der jüngeren Quelle von `codex app-server` (`planType`) und dem letzten `rate_limits.plan_type` der Session-Logs, nur wenn jünger als `~/.codex/auth.json` (nur Änderungszeit) | Codex selbst über `codex app-server` (`account/rateLimits/read`, eigene Codex-Anmeldung, 5 s Antwortfrist, danach endet die ganze Prozessgruppe in höchstens etwa 3 s, höchstens ein Versuch pro Minute außer beim Aktualisieren, nur beim Öffnen der Übersicht oder Einstellungen und beim Aktualisieren; ADR-021, Ergänzung 2026-10-07); scheitert das, `rate_limits` der laufenden Session, sonst der letzte `rate_limits`-Eintrag aus Codex' eigenen Session-Logs (`CodexQuotaFile`: die 30 zuletzt geänderten Rollouts der neuesten 14 Tagesordner, je die letzten 256 KB, nur Zahlen); beide Rückfallquellen zählen nur, wenn jünger als die letzte Änderung von `~/.codex/auth.json` (ADR-021, Ergänzung 2026-10-20 §3, [Codex quota after a sign-in change](#codex-quota-after-a-sign-in-change)) |
 | Grok | `grok login --oauth`, Status über die Anmeldedatei `~/.grok/auth.json` (nur Existenz) | keine offizielle CLI-Kontingentquelle (`grok 1.0.92`: `grok usage --json` lehnt Plan-Kontingente ab und verweist auf `/usage` in Grok, `grok leader list` hat keinen Hintergrunddienst; AISM ruft weder `grok usage` noch `grok leader` auf); die Übersicht zeigt Grok-eigene lokale Werte: Session-Gesamtsumme, „Kosten (laut Grok)“ und „Rate-Limit: Erreicht“, solange der neueste `retry_state` einer laufenden Session als Rate-Limit fehlgeschlagen ist (Zusatz 2026-10-02), sowie optional Team-Prepaid-Guthaben über Management-Schlüssel + Team-ID |
 | DeepSeek | API-Schlüssel im Schlüsselbund | `GET https://api.deepseek.com/user/balance` |
 | Kimi | `kimi` im Terminal, dann `/login` (Kimi-Code-Anmeldung ohne Schlüssel), oder API-Schlüssel im Schlüsselbund | `GET https://api.moonshot.ai/v1/users/me/balance` |
@@ -522,3 +522,42 @@ Gelesen werden ausschließlich Strukturfelder: Zeilentyp, Zeitstempel, Stop-Grun
 OpenCode und MiMo Code tragen zusätzlich einen reinen Titel-Pfad bei: die Spalte `session.title` aus `~/.local/share/opencode/opencode.db` beziehungsweise `~/.local/share/mimocode/mimocode.db`, schreibgeschützt und per Session-ID abgefragt. Die Spalte ist ein dediziertes Titelfeld des Clients (gleiche Vertrauensstufe wie Groks `generated_title`); Nachrichten-, Part- und Historientabellen werden nie geöffnet, und ein Fehler beim Datenbankzugriff fällt auf „kein Titel“ zurück, nie auf eine Vermutung.
 
 Mit `aism serve --no-local-sources` bleibt der Host auf Hookverkehr beschränkt.
+
+## Session visibility and recovery
+
+A stop event completes a turn. An explicit session end closes the row.
+For Antigravity, the lifecycle probe can also hide a row on the first
+confirmed loss of the exact hook-bound PID and start time. A denied process
+lookup alone cannot trigger that shortcut. A fresh conflicting provider
+report postpones it. The record remains reversible until reconciliation
+closes it. A running editor hub alone cannot establish that a specific
+conversation is active.
+
+The local scanner skips closed records before allocating its 64 slots.
+Under load, it favors work and permission requests and reserves a quarter
+of the next pass for deferred records. A deferred entry retains its
+previous evidence without a new activity timestamp. Antigravity polls
+inspect up to 32 transcripts per pass and reuse up to 256 parsed structural
+results during overload. With both queues full, the scanner reads 24
+changed transcripts and eight waiting transcripts per pass. It also checks
+previous file metadata for changes after cache eviction. A known child
+can keep a quiet parent eligible while the child awaits inspection.
+File presence alone cannot reopen a closed session.
+
+An exact provider end can arrive after a later process heartbeat. AISM
+closes the session unless newer authoritative evidence contradicts the end.
+The recorded end time follows the accepted lifecycle decision.
+
+### Codex quota after a sign-in change
+
+AISM compares file metadata (inode, size and modification time) across a
+refresh and across sign-ins. It never reads credential contents. On a
+detected change, AISM clears the previous quota and plan. Local log and
+rollout samples must be newer than both the file timestamp and the time AISM
+noticed the change. Without a readable timestamp, neither local source
+can supply a quota. A stable live response can supply a new value directly.
+
+For a quiet Codex turn, recent proof that the same process generation
+holds the exact rollout open can keep an expired row visible as unknown.
+This proof does not establish that the agent is working. A fresh provider
+session start can reopen a closed record. A stale local transcript cannot.

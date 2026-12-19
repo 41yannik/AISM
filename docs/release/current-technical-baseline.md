@@ -1,4 +1,4 @@
-# Aktuelle technische Baseline (Quellstand 2026-12-12, Doku-Stand 2026-12-12)
+# Aktuelle technische Baseline (Quellstand 2026-12-19, Doku-Stand 2026-12-19)
 
 Dieses Dokument trennt zwei Stände, die nicht gleichgesetzt werden dürfen:
 den aktuell automatisiert geprüften Quellstand und das zuletzt vollständig
@@ -6,6 +6,14 @@ gebaute Paket. Historische Abnahmeprotokolle behalten ihre eigenen Revisionen
 und Messwerte.
 
 ## Aktueller Quellstand
+
+### v0.1.2 local test candidate, build 5 (2026-12-19)
+
+This candidate uses the public v0.1.1 tree as its base. It includes the
+provider version cache, overlapping scan fix, session recovery and process checks, window matching
+and account-specific usage fixes. The local package targets Apple silicon
+and uses ad hoc signing. No GitHub publication or app installation occurred.
+Full AppKit and real provider acceptance remain open.
 
 ### v0.1.1 pre-release, build 3 (2026-12-12)
 
@@ -374,7 +382,9 @@ not a frozen public release candidate. Real provider/host, keyboard/VoiceOver,
 performance/platform and distribution gates remain open; see the
 go-live matrix.
 
-- Paket-Fingerprint: `50d6d360f610e0fc7167cff9c521d8b85a92f3d4087046ac4ce3861e2b6423a1`
+- Paket-Fingerprint: `0a33366fa969b57b1f24f75df3603920ddf508f9c8e086dce863eeb67c9c1716`
+  (v0.1.2 build 5, local candidate).
+- Previous Paket-Fingerprint `50d6d360f610e0fc7167cff9c521d8b85a92f3d4087046ac4ce3861e2b6423a1`
   (v0.1.1 build 3, public source tree).
 - Previous Paket-Fingerprint `4ed9560f53758c33e62b4bcf355a4dfc077c0af6a59726696e41c7ac0f828ebf`
   (Public MIT OSS export on `main` after Semgrep SAST triage annotations in `AppDelegate.swift` and `UpdateCheckClient.swift`, `XCTUnwrap` test hardening, and adding `Stilbook/AISM-App-Icon.png` for DMG packaging; source content only.)
@@ -838,12 +848,16 @@ expected failures. Neither run accepted the known unmet contracts.
   multi-provider):
   **bestanden**
 
-### Current verification, 2026-12-12
+### Candidate verification, 2026-12-19
 
 - Compilerwarnungen im aktuellen Buildlauf: **0**
-- Automatisierte Tests: **3933**
-- Fehler: **0**
+- Automatisierte Tests: **4004**
 - Übersprünge im normalen Lauf: höchstens **40**
+- Swift test discovery supplied the candidate count. CI must verify the
+  full execution count and skip limit before publication.
+
+### Previous verification, 2026-12-12
+
 - The full lint, build and test gate passed on 2026-12-12 with zero
   warnings. The 23 XCTest bundles reported 3,933 cases, including 40 skips
   and zero failures. The default suite includes the routine write replay.

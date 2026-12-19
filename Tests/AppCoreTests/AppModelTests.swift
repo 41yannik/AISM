@@ -89,6 +89,23 @@ final class AppModelTests: XCTestCase {
         model.stop()
     }
 
+    func testDiagnosticsExplainVisibleAndClosedRowsWithoutExportingThem() async throws {
+        let store = SessionStore(persistence: MemoryStore(), now: { self.base })
+        let model = AppModel(store: store, diagnostics: inputs(), now: { self.base })
+        await model.start()
+        defer { model.stop() }
+        func labels() -> [String] {
+            model.diagnosticsSections.first { $0.id == "visibility" }?.rows.map(\.label) ?? []
+        }
+        await store.apply(hookEvent(.userPromptSubmit))
+        await waitUntil { model.rows.count == 1 }
+        XCTAssertEqual(labels(), ["Claude Code · Sichtbar"])
+        await store.apply(hookEvent(.sessionEnd))
+        await waitUntil { model.rows.isEmpty }
+        XCTAssertEqual(labels(), ["Claude Code · Geschlossen"])
+        XCTAssertFalse(model.diagnosticsExportText().contains("Sitzungen im Panel"))
+    }
+
     func testEventPropagatesToProjections() async {
         let store = SessionStore(persistence: MemoryStore(), now: { self.base })
         let model = AppModel(store: store, diagnostics: inputs(), now: { self.base })

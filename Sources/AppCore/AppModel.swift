@@ -813,11 +813,13 @@ public final class AppModel: ObservableObject {
     /// move out to `DiagnosticsProjection` — a pure function the render
     /// harness and unit tests can call without a live model.
     public var diagnosticsSections: [DiagnosticsSection] {
-        DiagnosticsProjection.sections(
+        let stamp = now()
+        let visibility = displayPipeline.visibilityCounts(for: currentState, mode: rolloutMode, now: stamp)
+        return DiagnosticsProjection.sections(
             diagnostics: diagnostics, fusion: fusion, navigationOutcomes: navigationOutcomes,
             rolloutMode: rolloutMode, shadow: shadow, telemetry: telemetry,
             providerIntegrations: providerIntegrations, health: health, axHostLines: axHostLines,
-            now: now())
+            now: stamp) + [DiagnosticsProjection.visibilitySection(visibility)]
     }
 
     /// The support report behind "Kopieren" and "Sichern …": the allowlisted,

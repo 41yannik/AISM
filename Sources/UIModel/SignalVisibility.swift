@@ -23,6 +23,28 @@ public enum SignalVisibility {
         !(session.firstPromptAt == nil && session.activity == .idle)
     }
 
+    /// Callers supply the same separate or aggregated records as the panel.
+    /// Hidden sessions contribute counts only, without session IDs or paths.
+    public static func counts(
+        records: [SessionRecordV3], mode: FusionRolloutMode, now: Date,
+        policy: ProjectionPolicy = ProjectionPolicy()
+    ) -> [String: [String: Int]] {
+        var counts: [String: [String: Int]] = [:]
+        for record in records {
+            let session: EffectiveSession
+            switch mode {
+            case .legacy, .shadow: session = SessionProjector.projectLegacy(record, now: now, policy: policy)
+            case .fusion: session = SessionProjector.project(record, now: now, policy: policy)
+            }
+            let reason =
+                SessionSort.hiddenReason(session, now: now, policy: policy)?.rawValue
+                ?? (carriesSignal(session) ? "visible" : "unusedPrompt")
+            let provider = AIProviderCatalog.canonicalID(session.key.provider) ?? "unknown"
+            counts[provider, default: [:]][reason, default: 0] += 1
+        }
+        return counts
+    }
+
     public static func filter(_ sessions: [EffectiveSession]) -> [EffectiveSession] {
         sessions.filter(carriesSignal)
     }

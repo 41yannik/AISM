@@ -110,6 +110,39 @@ final class SessionDisplayProjectionTests: XCTestCase {
             "fusion aggregates the child into its root")
     }
 
+    func testDiagnosticCountsFollowThePanelPopulationForEveryMode() {
+        let pipeline = SessionDisplayProjectionPipeline()
+        let input = state()
+        let now = base.addingTimeInterval(1)
+        for mode in [FusionRolloutMode.legacy, .shadow, .fusion] {
+            let counts = pipeline.visibilityCounts(for: input, mode: mode, now: now)
+            XCTAssertEqual(counts["claude-code"]?["visible"], mode == .fusion ? 1 : 2)
+            XCTAssertEqual(counts["claude-code"]?["visible"], pipeline.project(input, mode: mode, now: now).rows.count)
+        }
+    }
+
+    func testNondefaultPolicyKeepsProjectionAndVisibilityCountsInSync() {
+        let pipeline = SessionDisplayProjectionPipeline()
+        let input = state()
+        var policy = ProjectionPolicy()
+        policy.activityConfidenceDecay = 1
+        policy.unverifiableStaleHideAfter = 3
+        for mode in [FusionRolloutMode.legacy, .shadow, .fusion] {
+            let expected = mode == .fusion ? 1 : 2
+            for offset in [2.5, 4.0] {
+                let now = base.addingTimeInterval(offset)
+                let projection = pipeline.project(input, mode: mode, now: now, policy: policy)
+                let counts = pipeline.visibilityCounts(for: input, mode: mode, now: now, policy: policy)
+                let visible = offset < policy.unverifiableStaleHideAfter ? expected : 0
+                XCTAssertTrue(projection.sessions.allSatisfy { $0.confidence == .unknown })
+                XCTAssertEqual(counts["claude-code"]?["visible"] ?? 0, visible)
+                XCTAssertEqual(counts["claude-code"]?["expired"] ?? 0, expected - visible)
+                XCTAssertEqual(projection.rows.count, visible)
+                XCTAssertEqual(projection.statusItem.badges.map(\.count).reduce(0, +), visible)
+            }
+        }
+    }
+
     func testLegacyKeepsChildVisibleForTheSameReason() {
         let projection = SessionDisplayProjectionPipeline().project(
             state(), mode: .legacy, now: base.addingTimeInterval(1))

@@ -146,7 +146,7 @@ final class ReadinessLifecycleEvidenceTests: XCTestCase {
                 let records = try await replayPersistentFinishedRoster(
                     provider: provider, scanFirst: scanFirst, alive: false)
                 let missingAt = base.addingTimeInterval(90)
-                for seconds in stride(from: 90, through: 390, by: 30) {
+                for seconds in stride(from: 90, to: 390, by: 30) {
                     let record = try XCTUnwrap(records[seconds], context)
                     XCTAssertEqual(
                         record.evidence.liveness.assessment,
@@ -166,7 +166,7 @@ final class ReadinessLifecycleEvidenceTests: XCTestCase {
                 ] {
                     XCTAssertFalse(SessionSort.shouldPresent(hidden, now: hiddenAt), context)
                 }
-                for seconds in stride(from: 420, through: 600, by: 30) {
+                for seconds in stride(from: 390, through: 600, by: 30) {
                     let record = try XCTUnwrap(records[seconds], context)
                     let now = base.addingTimeInterval(Double(seconds))
                     XCTAssertEqual(SessionProjector.project(record, now: now).lifecycle, .closed, context)

@@ -95,20 +95,17 @@ final class AccessibilityChannelTests: XCTestCase {
             "a known token goes on to the raise")
     }
 
-    /// The Window-menu route presses an item by title, so the token's
-    /// registry state is irrelevant there and is not even asked.
-    func testTheWindowMenuRouteIgnoresTheTokenGuard() {
+    /// The Window-menu route still reads its target title from the registry.
+    /// A forgotten token must be refused before the editor is activated.
+    func testAStaleTokenOnTheWindowMenuRouteIsRefused() {
         let target = NavigationTarget(
             fingerprint: fingerprint, hostProfileID: HostCatalog.vsCode.id,
             family: .vsCodeFamily, sessionIsLive: true)
-        var asked = false
+        XCTAssertEqual(
+            AccessibilityChannel.staleTokenFailure(for: target, isRaisable: { _ in false }),
+            .staleBinding)
         XCTAssertNil(
-            AccessibilityChannel.staleTokenFailure(
-                for: target,
-                isRaisable: { _ in
-                    asked = true; return false
-                }))
-        XCTAssertFalse(asked)
+            AccessibilityChannel.staleTokenFailure(for: target, isRaisable: { _ in true }))
     }
 
     /// Driven through `start`: the stale token is refused before an actuation
@@ -127,6 +124,25 @@ final class AccessibilityChannelTests: XCTestCase {
         }
         XCTAssertEqual(failure, .staleBinding)
         XCTAssertEqual(checked.tokens, [WindowToken(rawValue: "test:stale")])
+    }
+
+    func testStartRefusesStaleWindowMenuTokenBeforeAnyActuation() async {
+        let checked = Box()
+        let target = NavigationTarget(
+            fingerprint: fingerprint, hostProfileID: HostCatalog.vsCode.id,
+            family: .vsCodeFamily, sessionIsLive: true)
+        let channel = AccessibilityChannel(
+            isTrusted: { true },
+            isRaisable: { fingerprint in
+                checked.record(fingerprint.windowToken)
+                return false
+            })
+        let result = await channel.start(target)
+        guard case .failure(let failure) = result else {
+            return XCTFail("a stale menu token must not start an actuation")
+        }
+        XCTAssertEqual(failure, .staleBinding)
+        XCTAssertEqual(checked.tokens, [fingerprint.windowToken])
     }
 
     func testStartReportsMissingTrustBeforeLookingAtTheToken() async {

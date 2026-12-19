@@ -27,21 +27,12 @@ enum ElectronWindowSource {
     /// Titles are compared transiently and never leave the adapter or reach
     /// diagnostics/persistence.
     ///
-    /// An AX fact is paired with its WindowServer twin in this order:
-    /// 1. the same token (the registry already reconciled the two), but only
-    ///    when the titles are equal or the folder name occurs once for that
-    ///    process in the current WindowServer list. The registry reconciles a
-    ///    new same-named sibling onto an existing token while the sibling has
-    ///    no WindowServer entry yet; trusting the token then would give the
-    ///    first window the sibling's path and focus. Such a fact falls through
-    ///    to the title rule,
-    /// 2. the same full title,
-    /// 3. the same process and a project name that occurs exactly once per
-    ///    process in each ORIGINAL list (WindowServer and AX). Chromium's AX title can differ from the WindowServer
-    ///    title (dirty marker, brand suffix, a title change between reads);
-    ///    left unpaired, the AX copy became a second candidate for one window
-    ///    and tied with it. Two windows sharing a folder name never pair this
-    ///    way, so that case stays ambiguous.
+    /// Reconcile within the same process generation. A shared full title or
+    /// project name is ambiguous even after another pair has been removed.
+    /// Registry tokens can have come from title reconciliation, so token
+    /// equality needs a unique title or project name as well. Ambiguous AX
+    /// facts keep their independent tokens, with no transfer of workspace or
+    /// focus to a numbered sibling.
     static func supplement(
         axFacts: [RawWindowFacts],
         with windowServerFacts: [RawWindowFacts]
@@ -52,47 +43,57 @@ enum ElectronWindowSource {
         func pair(_ serverIndex: Int, _ axIndex: Int) {
             pairs[serverIndex] = unmatchedAX.remove(at: axIndex)
         }
-        // Name multiplicities come from the COMPLETE original lists. Counting
-        // only what is still unpaired would let a token-matched duplicate
-        // hide its twin, so a second window called "Shared" would look unique
-        // and absorb an unrelated AX fact of the same name.
-        struct NameKey: Hashable { var pid: Int32; var name: String }
-        func multiplicities(_ facts: [RawWindowFacts]) -> [NameKey: Int] {
+        // Count complete original lists. A previously matched sibling must
+        // not make another same-name or same-title window look unique.
+        struct LabelKey: Hashable { var pid: Int32; var label: String }
+        func multiplicities(_ facts: [RawWindowFacts], label: (RawWindowFacts) -> String?) -> [LabelKey: Int] {
             facts.reduce(into: [:]) { counts, fact in
-                guard let name = projectName(of: fact) else { return }
-                counts[NameKey(pid: fact.pid, name: name), default: 0] += 1
+                guard let value = label(fact), !value.isEmpty else { return }
+                counts[LabelKey(pid: fact.pid, label: value), default: 0] += 1
             }
         }
-        let serverNames = multiplicities(windowServerFacts)
-        let axNames = multiplicities(axFacts)
+        let serverNames = multiplicities(windowServerFacts, label: projectName(of:))
+        let axNames = multiplicities(axFacts, label: projectName(of:))
+        let serverTitles = multiplicities(windowServerFacts, label: { $0.title })
+        let axTitles = multiplicities(axFacts, label: { $0.title })
+
+        func sameProcess(_ lhs: RawWindowFacts, _ rhs: RawWindowFacts) -> Bool {
+            lhs.pid == rhs.pid && lhs.processStartTimeMicros != nil
+                && lhs.processStartTimeMicros == rhs.processStartTimeMicros
+        }
+
+        func uniqueTitle(_ fact: RawWindowFacts) -> String? {
+            guard let title = fact.title else { return nil }
+            let key = LabelKey(pid: fact.pid, label: title)
+            return serverTitles[key] == 1 && axTitles[key] == 1 ? title : nil
+        }
+
+        func uniqueName(_ fact: RawWindowFacts) -> String? {
+            guard let name = projectName(of: fact) else { return nil }
+            let key = LabelKey(pid: fact.pid, label: name)
+            return serverNames[key] == 1 && axNames[key] == 1 ? name : nil
+        }
 
         for (index, serverFact) in windowServerFacts.enumerated() {
-            let nameIsUnique =
-                projectName(of: serverFact).map {
-                    serverNames[NameKey(pid: serverFact.pid, name: $0)] == 1
-                } ?? false
-            if let axIndex = unmatchedAX.firstIndex(where: {
-                $0.pid == serverFact.pid && $0.windowToken == serverFact.windowToken
-                    && ($0.title == serverFact.title || nameIsUnique)
+            let title = uniqueTitle(serverFact)
+            let name = uniqueName(serverFact)
+            if let axIndex = unmatchedAX.firstIndex(where: { ax in
+                sameProcess(ax, serverFact) && ax.windowToken == serverFact.windowToken
+                    && ((title != nil && ax.title == title) || (name != nil && projectName(of: ax) == name))
             }) {
                 pair(index, axIndex)
             }
         }
-        for (index, serverFact) in windowServerFacts.enumerated()
-        where pairs[index] == nil {
-            if let axIndex = unmatchedAX.firstIndex(where: {
-                $0.title == serverFact.title
-            }) {
-                pair(index, axIndex)
-            }
+        for (index, serverFact) in windowServerFacts.enumerated() where pairs[index] == nil {
+            guard let title = uniqueTitle(serverFact),
+                let axIndex = unmatchedAX.firstIndex(where: { sameProcess($0, serverFact) && $0.title == title })
+            else { continue }
+            pair(index, axIndex)
         }
-        for (index, serverFact) in windowServerFacts.enumerated()
-        where pairs[index] == nil {
-            guard let name = projectName(of: serverFact) else { continue }
-            let key = NameKey(pid: serverFact.pid, name: name)
-            guard serverNames[key] == 1, axNames[key] == 1,
+        for (index, serverFact) in windowServerFacts.enumerated() where pairs[index] == nil {
+            guard let name = uniqueName(serverFact),
                 let axIndex = unmatchedAX.firstIndex(where: {
-                    $0.pid == serverFact.pid && projectName(of: $0) == name
+                    sameProcess($0, serverFact) && projectName(of: $0) == name
                 })
             else { continue }
             pair(index, axIndex)
@@ -108,7 +109,11 @@ enum ElectronWindowSource {
             }
             result.append(merged)
         }
-        result.append(contentsOf: unmatchedAX)
+        // An unresolved AX fact carrying a numbered token is not an
+        // independent candidate. Retaining it would let the sibling's path
+        // select that same numbered identity through a duplicate row.
+        let numberedTokens = Set(windowServerFacts.map(\.windowToken))
+        result.append(contentsOf: unmatchedAX.filter { !numberedTokens.contains($0.windowToken) })
         return result
     }
 

@@ -55,6 +55,13 @@ final class AXWindowRegistry: @unchecked Sendable {
             guard $0.value.pid == pid, let known = $0.value.element else { return false }
             return CFEqual(known, element)
         }) {
+            // A pure AX window keeps its token across renames, but the menu
+            // route must use its current title instead of a previous sibling's.
+            if existing.value.windowNumber == nil {
+                var refreshed = existing.value
+                refreshed.title = title
+                entries[existing.key] = refreshed
+            }
             return existing.key
         }
         // Reconcile an AX element with a WindowServer candidate only when its
@@ -67,7 +74,6 @@ final class AXWindowRegistry: @unchecked Sendable {
             let matches = entries.filter {
                 guard $0.value.pid == pid,
                     $0.value.windowNumber != nil,
-                    $0.value.element == nil,
                     let candidateTitle = $0.value.title
                 else {
                     return false
@@ -81,7 +87,9 @@ final class AXWindowRegistry: @unchecked Sendable {
                 return HostAdapters.electronProjectName(
                     from: candidateTitle) == projectName
             }
-            if matches.count == 1, let matched = matches.first {
+            // Bound siblings still count towards title ambiguity. Excluding
+            // them would make an otherwise ambiguous deferred row look unique.
+            if matches.count == 1, let matched = matches.first, matched.value.element == nil {
                 var entry = matched.value
                 entry.reference = .element(element)
                 entries[matched.key] = entry

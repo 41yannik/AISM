@@ -497,6 +497,32 @@ final class CLIEndToEndTests: XCTestCase {
             "compatibility preflight must not quarantine or back up state")
     }
 
+    func testTrackingStatusCountsHiddenSessionsWithoutExposingIdentifiers() throws {
+        try startServe()
+        for name in ["SessionStart", "UserPromptSubmit"] {
+            let result = try run(["relay", "--socket", socketPath], stdin: hookJSON(name))
+            XCTAssertEqual(result.status, 0)
+        }
+        try waitForStatus(containing: "e2e-project")
+        let end = try run(["relay", "--socket", socketPath], stdin: hookJSON("SessionEnd"))
+        XCTAssertEqual(end.status, 0)
+        try waitForStatus(containing: "no sessions")
+        let result = try run([
+            "tracking", "status", "--json", "--state", stateURL.path,
+            "--socket", socketPath, "--provider-home", directory.path,
+        ])
+        XCTAssertEqual(result.status, 0)
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [String: Any])
+        let counts = try XCTUnwrap(object["shadowVisibility"] as? [String: [String: Int]])
+        XCTAssertEqual(counts["claude-code"]?["closed"], 1)
+        let fusion = try XCTUnwrap(object["fusionVisibility"] as? [String: [String: Int]])
+        XCTAssertEqual(fusion["claude-code"]?["closed"], 1)
+        XCTAssertEqual(object["scanPreviewBasis"] as? String, "emptyLedger")
+        XCTAssertFalse(result.output.contains("sess-e2e"))
+        XCTAssertFalse(result.output.contains("e2e-project"))
+    }
+
     func testTrackingStatusJSONIsStructuralAndWorksWithoutState() throws {
         let result = try run([
             "tracking", "status", "--json",
@@ -513,6 +539,8 @@ final class CLIEndToEndTests: XCTestCase {
             object["schemaVersion"] as? Int,
             MonitorState.currentSchemaVersion)
         XCTAssertEqual((object["sessions"] as? [Any])?.count, 0)
+        XCTAssertEqual(object["scanPreview"] as? [String: Int], ["selected": 0, "deferred": 0])
+        XCTAssertEqual(object["shadowVisibility"] as? [String: [String: Int]], [:])
         let providers = try XCTUnwrap(object["providers"] as? [[String: Any]])
         // Full catalog: installer-backed + catalog-only adapters.
         XCTAssertEqual(providers.count, AIProviderCatalog.all.count)

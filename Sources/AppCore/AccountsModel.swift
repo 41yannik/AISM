@@ -493,6 +493,7 @@ public final class AccountsModel: ObservableObject {
     private var lastCodexLivePlanByID: [String: (plan: CodexPlan?, observedAt: Date)] = [:]
     /// Cached `auth.json` mtime per Codex instance so hover gates do no file I/O.
     private var codexSignInModifiedAtByID: [String: Date] = [:]
+    private var codexLogOwners: [String: CodexLogOwner] = [:]
     /// Per-instance Claude live attempt timestamp (throttled to 60 s unless forced).
     private var lastClaudeLiveAttemptByID: [String: Date] = [:]
     /// Per-instance Muse live attempt timestamp (throttled to 60 s unless forced).
@@ -1117,6 +1118,7 @@ public final class AccountsModel: ObservableObject {
         lastCodexLiveAttemptByID[id] = nil
         lastCodexLivePlanByID[id] = nil
         codexSignInModifiedAtByID[id] = nil
+        codexLogOwners[id] = nil
         lastClaudeLiveAttemptByID[id] = nil
         lastMuseLiveAttemptByID[id] = nil
         lastAntigravityLiveAttemptByID[id] = nil
@@ -1197,14 +1199,44 @@ public final class AccountsModel: ObservableObject {
     }
 
     private func makeCodexLogsOnce(for account: Account) -> CodexLogsOnce {
+        let load: @Sendable () -> CodexQuotaFile.Report
         if !account.instance.isFirst, let rootPath = account.rootPath {
             let rootURL = URL(fileURLWithPath: rootPath, isDirectory: true)
             if let custom = environment.codexLogsAtRoot {
-                return CodexLogsOnce { custom(rootURL) }
+                load = { custom(rootURL) }
+            } else {
+                load = { CodexQuotaFile.report(codexHome: rootURL) }
             }
-            return CodexLogsOnce { CodexQuotaFile.report(codexHome: rootURL) }
+        } else {
+            load = environment.codexLogs
         }
-        return CodexLogsOnce(environment.codexLogs)
+        return CodexLogsOnce(load: load) { self.codexOwner(account) }
+    }
+
+    private func codexOwner(_ account: Account) -> CodexLogOwner {
+        CodexLogOwner(
+            fingerprint: credentialFingerprint(relativePath: Self.codexCredentialPath, for: account),
+            modified: credentialModified(relativePath: Self.codexCredentialPath, for: account))
+    }
+
+    /// A restored profile can carry an older or identical modification date.
+    /// After a rotation, local samples must postdate the observed change.
+    private func codexLocalBoundary(_ account: Account) -> Date? {
+        let id = account.id
+        let current = codexOwner(account)
+        if let prior = codexLogOwners[id], prior != current {
+            lastCodexLivePlanByID[id] = nil
+            codexSignInModifiedAtByID[id] = current.modified.map { max($0, environment.now()) }
+            // Invalidate the previous account even if its file disappeared.
+            // A stable live read can still supply the new account immediately.
+            if case .current = self.account(id: id)?.quota {
+                apply(.noRecentValue, to: id)
+            }
+        } else if codexSignInModifiedAtByID[id] == nil {
+            codexSignInModifiedAtByID[id] = current.modified
+        }
+        codexLogOwners[id] = current
+        return codexSignInModifiedAtByID[id]
     }
 
     /// One pass over one account: a new revision, the sign-in check, the
@@ -1264,8 +1296,9 @@ public final class AccountsModel: ObservableObject {
         // The live read may have brought a newer plan than the logs had when
         // the sign-in was checked.
         if descriptor.signInCheck == .codexLoginStatus,
+            isCurrent(id, revision),
             let relabeled = await codexRelabeled(signIn, for: account, logs: logs),
-            relabeled != signIn
+            isCurrent(id, revision), relabeled != signIn
         {
             update(id) { $0.cliSignIn = relabeled }
             return relabeled
@@ -2215,19 +2248,37 @@ public final class AccountsModel: ObservableObject {
         update(id) { $0.organization = state }
     }
 
-    /// Reads Codex's session logs at most once, off `@MainActor` (P2.4), and
-    /// only when a check needs them: the sign-in check (plan) and the quota
-    /// read (windows) share the cached result.
+    private struct CodexLogOwner: Equatable {
+        let fingerprint: String?
+        let modified: Date?
+    }
+
+    /// The plan and quota share one log read per pass. A credential rotation
+    /// invalidates both results even when the file timestamp stays unchanged.
+    @MainActor
     private final class CodexLogsOnce {
         private let load: @Sendable () -> CodexQuotaFile.Report
-        private var cached: CodexQuotaFile.Report?
-        init(_ load: @escaping @Sendable () -> CodexQuotaFile.Report) { self.load = load }
+        private let owner: () -> CodexLogOwner
+        private var cached: (owner: CodexLogOwner, report: CodexQuotaFile.Report)?
+        private(set) var invalidated = false
+
+        init(load: @escaping @Sendable () -> CodexQuotaFile.Report, owner: @escaping () -> CodexLogOwner) {
+            self.load = load
+            self.owner = owner
+        }
+
         func report() async -> CodexQuotaFile.Report {
-            if let cached { return cached }
+            let before = owner()
+            if let cached {
+                if cached.owner != before { invalidated = true }
+                return invalidated ? .init() : cached.report
+            }
             let loader = load
             let result = await Task.detached(priority: .utility) { loader() }.value
-            cached = result
-            return result
+            invalidated = owner() != before
+            let report = invalidated ? CodexQuotaFile.Report() : result
+            cached = (before, report)
+            return report
         }
     }
 
@@ -2316,8 +2367,7 @@ public final class AccountsModel: ObservableObject {
             let state = await statusCommand(
                 command, arguments: ["login", "status"], for: account,
                 parse: AccountCLIStatusParser.codex)
-            codexSignInModifiedAtByID[id] = credentialModified(
-                relativePath: Self.codexCredentialPath, for: account)
+            _ = codexLocalBoundary(account)
             guard state == .signedIn(plan: "ChatGPT") else {
                 return state
             }
@@ -2345,7 +2395,7 @@ public final class AccountsModel: ObservableObject {
         }
     }
 
-    /// Codex's own credential file; only its modification time is used.
+    /// Local metadata identifies the credential generation.
     static let codexCredentialPath = ".codex/auth.json"
 
     /// The ChatGPT plan Codex reported last, from its session logs or its
@@ -2354,15 +2404,16 @@ public final class AccountsModel: ObservableObject {
     /// from before could belong to another account. Never derived; an
     /// unknown plan shows nothing.
     private func codexPlanLabel(_ report: CodexQuotaFile.Report, for account: Account) -> String? {
-        guard let signedInAt = credentialModified(relativePath: Self.codexCredentialPath, for: account)
-        else { return nil }
-        var newest: (plan: CodexPlan?, observedAt: Date)? = report.plan
+        guard let signedInAt = codexLocalBoundary(account) else { return nil }
+        var newest = report.plan.flatMap { $0.observedAt > signedInAt ? $0 : nil }
         if let live = lastCodexLivePlanByID[account.id],
             newest.map({ live.observedAt > $0.observedAt }) ?? true
         {
             newest = live
         }
-        guard let newest, let plan = newest.plan, newest.observedAt > signedInAt else { return nil }
+        guard let newest, let plan = newest.plan,
+            let modified = codexLogOwners[account.id]?.modified, newest.observedAt > modified
+        else { return nil }
         return plan.label
     }
 
@@ -2715,6 +2766,7 @@ public final class AccountsModel: ObservableObject {
             lastCodexLiveAttemptByID[id] = now
             let live = await stableCodexLiveRead(path, account: account, revision: revision)
             guard isCurrent(id, revision) else { return nil }
+            _ = codexLocalBoundary(account)
             if let live {
                 let answeredAt = environment.now()
                 let state = Self.windowState(live.windows, observedAt: answeredAt, now: answeredAt)
@@ -2729,23 +2781,33 @@ public final class AccountsModel: ObservableObject {
         // without one, the last limits Codex wrote to its own session logs.
         // Like the plan label, only a value written after the current sign-in
         // counts: an earlier one could belong to another account (plan F6).
-        let signedInAt = credentialModified(relativePath: Self.codexCredentialPath, for: account)
-        codexSignInModifiedAtByID[id] = signedInAt
-        let liveSample = account.instance.isFirst ? environment.codexWindows() : nil
-        let logWindows: (windows: [UsageWindow], observedAt: Date)?
-        if liveSample == nil {
-            logWindows = await logs.report().windows
-        } else {
-            logWindows = nil
+        let signedInAt = codexLocalBoundary(account)
+        func eligible(_ local: (windows: [UsageWindow], observedAt: Date)?) -> AccountQuotaState? {
+            guard let local, let signedInAt, local.observedAt > signedInAt,
+                case .current(let reading, let stamp) = Self.windowState(
+                    local.windows, observedAt: local.observedAt, now: now)
+            else { return nil }
+            return .current(reading, observedAt: stamp)
         }
-        guard isCurrent(id, revision) else { return nil }
-        let fallback =
-            (liveSample ?? logWindows)
-            .flatMap { local in
-                signedInAt.flatMap { local.observedAt > $0 ? local : nil }
+
+        // Check the account boundary before choosing a source. A previous
+        // login's still-open rollout must not mask a newer log entry.
+        let fallback: AccountQuotaState
+        if account.instance.isFirst, let current = eligible(environment.codexWindows()) {
+            fallback = current
+        } else if signedInAt != nil {
+            let logged = await logs.report().windows
+            guard isCurrent(id, revision) else { return nil }
+            let afterRead = codexLocalBoundary(account)
+            guard afterRead == signedInAt, !logs.invalidated else {
+                lastCodexLivePlanByID[id] = nil
+                codexSignInModifiedAtByID[id] = afterRead
+                return .noRecentValue
             }
-            .map { Self.windowState($0.windows, observedAt: $0.observedAt, now: now) }
-            ?? .noRecentValue
+            fallback = eligible(logged) ?? .noRecentValue
+        } else {
+            fallback = .noRecentValue
+        }
         // A shown value from before a newer sign-in goes as well (plan F6).
         if case .current(_, let shownAt)? = shown, signedInAt.map({ shownAt > $0 }) ?? true {
             if case .current(_, let fallbackAt) = fallback, fallbackAt >= shownAt {

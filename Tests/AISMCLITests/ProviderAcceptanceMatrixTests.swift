@@ -97,10 +97,15 @@ extension CLIEndToEndTests {
     private func waitForMatrix(
         providers: [String], activity: String, reason: String? = nil, ended: Bool = false
     ) throws {
-        _ = try waitForMatrixRecords { records in
+        var mismatch = "no readable snapshot"
+        _ = try waitForMatrixRecords(
+            detail: "Expected \(activity), ended=\(ended). Last mismatch: \(mismatch)"
+        ) { records in
+            mismatch = "record count \(records.count) of \(providers.count * 2)"
             guard records.count == providers.count * 2 else { return false }
             for provider in providers {
                 for session in ["matrix-primary", "matrix-control"] {
+                    mismatch = "\(provider)/\(session)"
                     guard let record = records["\(provider)#\(session)"],
                         let evidence = record["evidence"] as? [String: Any],
                         let status = evidence["providerStatus"] as? [String: Any],
@@ -108,6 +113,7 @@ extension CLIEndToEndTests {
                         let liveness = evidence["liveness"] as? [String: Any],
                         let assessment = liveness["assessment"] as? [String: Any]
                     else { return false }
+                    mismatch += " activity=\(value.keys.sorted()) lifecycle=\(assessment.keys.sorted())"
                     let primary = session == "matrix-primary"
                     guard value[primary ? activity : "working"] != nil,
                         status["confidence"] as? String == "exact",
@@ -124,6 +130,7 @@ extension CLIEndToEndTests {
     }
 
     private func waitForMatrixRecords(
+        detail: @autoclosure () -> String = "No matching records",
         matching predicate: ([String: [String: Any]]) -> Bool
     ) throws -> [String: [String: Any]] {
         let deadline = Date().addingTimeInterval(8)
@@ -137,7 +144,7 @@ extension CLIEndToEndTests {
             }
             usleep(50_000)
         }
-        XCTFail("Catalog-wide persisted-state acceptance predicate did not converge")
+        XCTFail("Catalog-wide persisted-state acceptance predicate did not converge. \(detail())")
         throw NSError(domain: "AISessionMonitorTests.ProviderMatrix", code: 1)
     }
 }

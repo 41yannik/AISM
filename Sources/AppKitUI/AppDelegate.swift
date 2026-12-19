@@ -71,6 +71,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     /// apart from "started and silent".
     private var otlpStartupError: String?
     private var providerVersions: [String: String] = [:]
+    private var versionCache = ProviderVersionCache()
+    private var versionTask: Task<Void, Never>?
+    private var forceVersionRefresh = false
     /// Last live command observed from the executable vnode. argv[0] does not
     /// change when Finder or a build workflow moves a running app bundle.
     private var observedRelayCommand: String
@@ -186,6 +189,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.lifecycleObserver = LifecycleObserver(server: running) { [weak self] in
             guard let model = self?.model else { return }
+            self?.refreshProviderVersions(force: true)
             Task { await model.refreshHealth(trigger: "wake", force: true) }
         }
 
@@ -628,10 +632,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             withTimeInterval: 60, repeats: true
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshProviderVersions(reconcileOnChange: true)
+                self?.reconcileProviderConfiguration()
+                self?.refreshProviderVersions()
             }
         }
-        refreshProviderVersions(reconcileOnChange: false)
+        refreshProviderVersions(force: true)
         // Retention purging runs in RunningServer.pumps now, at the same
         // cadence as `aism serve`, so there is nothing left to schedule here.
 
@@ -720,6 +725,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         projectionTimer = nil
         providerVersionTimer?.invalidate()
         providerVersionTimer = nil
+        lifecycleObserver = nil
+        versionTask?.cancel()
+        versionTask = nil
         withdrawOTLP(lostBecause: nil)
         for token in screenObservers {
             NotificationCenter.default.removeObserver(token)
@@ -762,17 +770,51 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if reason != nil { model?.refreshProviderIntegrations() }
     }
 
-    private func refreshProviderVersions(reconcileOnChange: Bool) {
-        Task { [weak self] in
-            let detected = await Task.detached {
-                ProviderVersionDetector.detectAll()
-            }.value
-            guard let self else { return }
-            let changed = providerVersions != detected
+    private func refreshProviderVersions(force: Bool = false) {
+        guard versionTask == nil else {
+            forceVersionRefresh = forceVersionRefresh || force
+            return
+        }
+        let snapshot = versionCache
+        versionTask = Task { [weak self] in
+            let worker = Task.detached(priority: .utility) {
+                var cache = snapshot
+                let versions = cache.refresh(force: force)
+                return (cache, versions)
+            }
+            let (cache, detected) = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let self, !Task.isCancelled else { return }
+            versionTask = nil
+            versionCache = cache
+            if forceVersionRefresh {
+                forceVersionRefresh = false
+                refreshProviderVersions(force: true)
+                return
+            }
+            guard force || providerVersions != detected else { return }
             providerVersions = detected
-            // The detected version is part of what the integration status
-            // reports, so this is one of the few moments the cached provider
-            // configuration is genuinely out of date.
+            model?.refreshProviderIntegrations()
+            model?.refresh()
+            // Launch and wake already schedule their own health checks.
+            guard !force, mayReconcileProviders else { return }
+            await model?.refreshHealth(trigger: "providerVersionChange", force: true)
+        }
+    }
+
+    private var mayReconcileProviders: Bool {
+        guard config.automaticProviderSetup, let settingsStore else { return false }
+        return ProviderSetupOptOutPolicy.mayReconcileUnattended(
+            optedOut: settingsStore.providerSetupOptedOut,
+            onboardingPending: settingsStore.integrationConsentPending)
+    }
+
+    private func reconcileProviderConfiguration() {
+        Task { [weak self] in
+            guard let self, providerVersionTimer != nil else { return }
             model?.refreshProviderIntegrations()
             model?.refresh()
             // Reconcile on EVERY tick, not only on a version change. Version
@@ -782,11 +824,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             // running stayed unconfigured until the next launch or wake. The
             // call is idempotent and keyed off the provider's config directory,
             // so a no-op tick writes nothing and logs nothing.
-            guard reconcileOnChange, config.automaticProviderSetup,
-                ProviderSetupOptOutPolicy.mayReconcileUnattended(
-                    optedOut: self.settingsStore?.providerSetupOptedOut ?? false,
-                    onboardingPending: self.settingsStore?.integrationConsentPending ?? false)
-            else { return }
+            guard mayReconcileProviders else { return }
             // Unattended, so it passes the write brake. IntegrationGuardian
             // bounds only the Claude repair it drives; this tick writes for six
             // providers and used to pass no brake at all.
@@ -805,10 +843,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 $0.state != .unchanged && $0.state != .notDetected
                     && $0.reason != .automaticWriteBudgetExhausted
             }
-            guard changed || reconciled else { return }
-            await model?.refreshHealth(
-                trigger: reconciled ? "providerReconciled" : "providerVersionChange",
-                force: true)
+            guard reconciled else { return }
+            await model?.refreshHealth(trigger: "providerReconciled", force: true)
         }
     }
 

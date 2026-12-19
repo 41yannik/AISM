@@ -131,6 +131,19 @@ public struct ProjectionPolicy: Equatable, Sendable {
         case .userInterface, .system, .unknown: return localStoreConfidenceDecay
         }
     }
+
+    /// The coordinator schedules an end and the reducer checks it again
+    /// against the current stale interval after asynchronous delivery.
+    public func expiredLifecycleSensor(
+        for assessment: LivenessAssessment, hasProcess: Bool, at now: Date
+    ) -> SensorID? {
+        guard case .staleSuspected(let reason, let since) = assessment else { return nil }
+        let age = now.timeIntervalSince(since)
+        if hasProcess {
+            return reason == .processMissing && age >= staleToEndedByReconciliation ? .processLifecycle : nil
+        }
+        return age >= unverifiableStaleToEnded ? .unboundLifecycle : nil
+    }
 }
 
 /// Fixed history-kind identifiers shared between reducer (writer) and
@@ -264,7 +277,9 @@ public enum SessionProjector {
             hasProcessIdentity: record.identity.process != nil,
             backgroundActivityAt: meta.backgroundActivityAt,
             modelIdentity: meta.modelIdentity,
-            backgroundCompletionUnverifiedAt: meta.backgroundCompletionUnverifiedAt)
+            backgroundCompletionUnverifiedAt: meta.backgroundCompletionUnverifiedAt,
+            hasConfirmedProcessLoss: record.hasConfirmedProcessLoss,
+            verifiedOpenRolloutAt: record.verifiedOpenRolloutAt)
     }
 
     /// One-release rollback projection. Shadow mode compares this materialized
@@ -350,7 +365,9 @@ public enum SessionProjector {
             hasProcessIdentity: record.identity.process != nil,
             backgroundActivityAt: meta.backgroundActivityAt,
             modelIdentity: meta.modelIdentity,
-            backgroundCompletionUnverifiedAt: meta.backgroundCompletionUnverifiedAt)
+            backgroundCompletionUnverifiedAt: meta.backgroundCompletionUnverifiedAt,
+            hasConfirmedProcessLoss: record.hasConfirmedProcessLoss,
+            verifiedOpenRolloutAt: record.verifiedOpenRolloutAt)
     }
 
     public static func shadowDiagnostics(

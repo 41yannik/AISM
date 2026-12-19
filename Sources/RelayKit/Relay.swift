@@ -6,6 +6,7 @@ import HookContract
 /// enriches process info, sends over the local socket, and exits 0 within one
 /// second even when the app is not running. It must never block Claude Code.
 public enum Relay {
+    private static let listenerProbeLimit: TimeInterval = 0.25
 
     /// Replies to the provider while the monitor is closed without consuming
     /// stdin, inspecting the hook process or touching the session store.
@@ -18,7 +19,7 @@ public enum Relay {
         let budget = MonotonicDeadline(budget: 0.9)
         guard
             RelaySelfTestProbe.isListening(
-                socketPath: socketPath, budget: budget.remaining(cappedTo: 0.05))
+                socketPath: socketPath, budget: budget.remaining(cappedTo: Self.listenerProbeLimit))
         else {
             AntigravityHookResponse.emit(provider: provider, declaredHookEvent: declaredHookEvent)
             return 0
@@ -33,6 +34,27 @@ public enum Relay {
             enrichment: ProcessInspector.current(), budget: budget,
             declaredHookEvent: declaredHookEvent,
             providerExplicitlySpecified: explicitProvider != nil)
+    }
+
+    /// The explicit CLI emitter uses the same bounded listener check as hooks.
+    /// Both the probe and send share one deadline, including enrichment.
+    public static func runExplicit(input: Data, socketPath: String, provider: String) -> Int32 {
+        runExplicit(input: input, socketPath: socketPath, provider: provider, inspect: { ProcessInspector.current() })
+    }
+
+    static func runExplicit(
+        input: Data, socketPath: String, provider: String,
+        inspect: () -> ProcessEnrichment
+    ) -> Int32 {
+        let budget = MonotonicDeadline(budget: 1)
+        guard
+            RelaySelfTestProbe.isListening(
+                socketPath: socketPath, budget: budget.remaining(cappedTo: Self.listenerProbeLimit))
+        else { return 0 }
+        return run(
+            input: input, socketPath: socketPath, provider: provider,
+            eventID: UUID().uuidString, observedAt: Date(),
+            enrichment: inspect(), budget: budget, providerExplicitlySpecified: true)
     }
 
     public static func run(

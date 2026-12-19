@@ -21,6 +21,8 @@ public struct ScanResult: Equatable, Sendable {
     /// not to be user-visible top-level sessions. The differ uses these exact
     /// keys to retire an older persisted row without a roster-missing grace.
     public var excludedSessions: Set<SessionKey>
+    /// Listed but not inspected this poll. Presence alone never refreshes status.
+    public var deferredSessions: Set<SessionKey>
     /// False when the roster itself could not be read. The differ must not
     /// read that as "every session ended": an unreadable directory is not
     /// evidence of absence.
@@ -45,7 +47,8 @@ public struct ScanResult: Equatable, Sendable {
 
     public init(
         sessions: [ObservedSession] = [],
-        excludedSessions: Set<SessionKey> = [], rosterReadable: Bool = false,
+        excludedSessions: Set<SessionKey> = [], deferredSessions: Set<SessionKey> = [],
+        rosterReadable: Bool = false,
         rosterOversized: Bool = false,
         processGoneSessions: Set<SessionKey> = [],
         removedProcessGoneSessions: Set<SessionKey> = [],
@@ -53,6 +56,7 @@ public struct ScanResult: Equatable, Sendable {
     ) {
         self.sessions = sessions
         self.excludedSessions = excludedSessions
+        self.deferredSessions = deferredSessions
         self.rosterReadable = rosterReadable
         self.rosterOversized = rosterOversized
         self.processGoneSessions = processGoneSessions
